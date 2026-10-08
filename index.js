@@ -74,6 +74,7 @@ const ai = new GoogleGenAI({
 
 const conversations = new Map();
 const copies = new Map();
+const reponsesActions = new Map();
 const modesUtilisateur = new Map();
 
 function obtenirModeUtilisateur(userId) {
@@ -2416,27 +2417,40 @@ function creerBoutonsReponse(
       .toString(36)
       .slice(2, 10)}`;
 
-  copies.set(
-    id,
-    texte
-  );
+  copies.set(id, texte);
 
-  setTimeout(() => {
-    copies.delete(id);
-  }, 10 * 60 * 1000);
+  if (typeof reponsesActions !== "undefined") {
+    reponsesActions.set(id, {
+      texte,
+      userId,
+      question,
+      createdAt: Date.now()
+    });
+
+    setTimeout(() => {
+      copies.delete(id);
+      reponsesActions.delete(id);
+    }, 10 * 60 * 1000);
+  }
 
   return new ActionRowBuilder()
     .addComponents(
       new ButtonBuilder()
-        .setCustomId(
-          `copier_${id}`
-        )
-        .setLabel(
-          "📋 Copier"
-        )
-        .setStyle(
-          ButtonStyle.Secondary
-        )
+        .setCustomId(`copier_${id}`)
+        .setLabel("📋 Copier")
+        .setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder()
+        .setCustomId(`regen_${id}`)
+        .setLabel("🔄 Nouvelle réponse")
+        .setStyle(ButtonStyle.Primary),
+      new ButtonBuilder()
+        .setCustomId(`ameliorer_${id}`)
+        .setLabel("✨ Améliorer")
+        .setStyle(ButtonStyle.Success),
+      new ButtonBuilder()
+        .setCustomId(`supprimer_${id}`)
+        .setLabel("🗑️ Supprimer")
+        .setStyle(ButtonStyle.Danger)
     );
 }
 
@@ -2541,6 +2555,12 @@ async function enregistrerCommandes() {
               "Texte à analyser"
             )
             .setRequired(true)
+      ),
+
+    new SlashCommandBuilder()
+      .setName("panel")
+      .setDescription(
+        "Ouvrir le panneau de contrôle premium de Myai"
       ),
 
     new SlashCommandBuilder()
@@ -2695,6 +2715,145 @@ client.on(
     if (
       interaction.isButton()
     ) {
+
+      // BOUTONS DU PANNEAU MYAI
+      if (
+        interaction.customId === "panel_mode_rapide" ||
+        interaction.customId === "panel_mode_precis" ||
+        interaction.customId === "panel_aide"
+      ) {
+        const autorise =
+          interaction.member?.roles?.cache?.some(
+            role =>
+              role.name === "Supporter ━ No Contact Me"
+          );
+
+        if (!autorise) {
+          await interaction.reply({
+            content: "🔒 Tu n'as pas le rôle requis pour utiliser Myai.",
+            flags: MessageFlags.Ephemeral
+          });
+          return;
+        }
+
+        if (interaction.customId === "panel_aide") {
+          await interaction.reply({
+            content:
+              "⚡ **Rapide** : réponses courtes et directes.\n" +
+              "🧠 **Précis** : réponses plus détaillées.\n" +
+              "Utilise aussi `/ask` pour poser une question et `/mode` pour choisir ton mode.",
+            flags: MessageFlags.Ephemeral
+          });
+          return;
+        }
+
+        const nouveauMode =
+          interaction.customId === "panel_mode_precis"
+            ? "precis"
+            : "rapide";
+
+        modesUtilisateur.set(
+          interaction.user.id,
+          nouveauMode
+        );
+
+        await interaction.reply({
+          content:
+            nouveauMode === "precis"
+              ? "🧠 Mode **Précis** activé !"
+              : "⚡ Mode **Rapide** activé !",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      // ACTIONS PREMIUM : REGENERER, AMELIORER, SUPPRIMER
+      const customId = interaction.customId;
+      const actionPremium =
+        customId.startsWith("regen_") ||
+        customId.startsWith("ameliorer_") ||
+        customId.startsWith("supprimer_");
+
+      if (actionPremium) {
+        const prefix = customId.startsWith("regen_")
+          ? "regen_"
+          : customId.startsWith("ameliorer_")
+            ? "ameliorer_"
+            : "supprimer_";
+
+        const id = customId.slice(prefix.length);
+        const donnee = reponsesActions.get(id);
+
+        if (!donnee) {
+          await interaction.reply({
+            content: "❌ Cette réponse a expiré. Pose à nouveau ta question avec `/ask`.",
+            flags: MessageFlags.Ephemeral
+          });
+          return;
+        }
+
+        if (interaction.user.id !== donnee.userId) {
+          await interaction.reply({
+            content: "🔒 Seul l'auteur de cette réponse peut utiliser ces boutons.",
+            flags: MessageFlags.Ephemeral
+          });
+          return;
+        }
+
+        if (prefix === "supprimer_") {
+          await interaction.deferUpdate();
+          copies.delete(id);
+          reponsesActions.delete(id);
+          await interaction.message.delete();
+          return;
+        }
+
+        await interaction.deferUpdate();
+
+        try {
+          const prompt = prefix === "regen_"
+            ? donnee.question
+            : "Améliore cette réponse en français. Rends-la plus claire, utile et bien structurée sans changer le sens.\n\nQuestion originale : " +
+              donnee.question +
+              "\n\nRéponse actuelle : " +
+              donnee.texte;
+
+          const resultat = await appelerGeminiRapide(
+            prompt,
+            {
+              estLong: prompt.length > 1200,
+              question: donnee.question,
+              userId: interaction.user.id
+            }
+          );
+
+          const nouveauTexte = resultat.texte || resultat;
+
+          await interaction.message.edit({
+            embeds: [
+              creerEmbedMyai(
+                nouveauTexte,
+                resultat.modele
+              )
+            ],
+            components: [
+              creerBoutonsReponse(
+                nouveauTexte,
+                interaction.user.id,
+                donnee.question
+              )
+            ]
+          });
+        } catch (error) {
+          console.error("Erreur action premium :", error);
+          await interaction.followUp({
+            content: "❌ Impossible de traiter cette action pour le moment. Réessaie dans quelques instants.",
+            flags: MessageFlags.Ephemeral
+          });
+        }
+
+        return;
+      }
 
       if (
         !interaction.customId.startsWith(
@@ -2880,16 +3039,11 @@ client.on(
             )
           ],
           components: [
-            new ActionRowBuilder().addComponents(
-              new ButtonBuilder()
-                .setCustomId(
-                  `copier_${id}`
-                )
-                .setLabel("Copier")
-                .setStyle(
-                  ButtonStyle.Secondary
-                )
-              )
+            creerBoutonsReponse(
+              texte,
+              interaction.user.id,
+              question
+            )
           ]
         });
 
@@ -3271,6 +3425,83 @@ ${texte}
             "❌ Impossible de traduire pour le moment."
         });
       }
+
+      return;
+    }
+
+    // ==================================================
+    // /PANEL
+    // ==================================================
+
+    if (
+      interaction.commandName ===
+      "panel"
+    ) {
+      if (
+        !interaction.member?.roles?.cache?.some(
+          role =>
+            role.name ===
+            "Supporter ━ No Contact Me"
+        )
+      ) {
+        await interaction.reply({
+          content:
+            "🔒 Tu n'as pas le rôle requis pour utiliser Myai.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      const modeActuel =
+        obtenirModeUtilisateur(interaction.user.id);
+
+      const panelEmbed = new EmbedBuilder()
+        .setColor(0x8B5CF6)
+        .setTitle("⚡ Myai — Panneau de contrôle")
+        .setDescription(
+          "Configure ton expérience Myai avec les commandes ci-dessous."
+        )
+        .addFields(
+          {
+            name: "🎛️ Mode actuel",
+            value:
+              modeActuel === "precis"
+                ? "🧠 Précis"
+                : "⚡ Rapide",
+            inline: true
+          },
+          {
+            name: "🛡️ Accès",
+            value: "Supporter",
+            inline: true
+          }
+        )
+        .setFooter({
+          text: "Myai • Panneau personnel"
+        });
+
+      await interaction.reply({
+        embeds: [panelEmbed],
+        components: [
+          new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setCustomId("panel_mode_rapide")
+              .setLabel("⚡ Rapide")
+              .setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder()
+              .setCustomId("panel_mode_precis")
+              .setLabel("🧠 Précis")
+              .setStyle(ButtonStyle.Primary)
+          ),
+          new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setCustomId("panel_aide")
+              .setLabel("❓ Aide")
+              .setStyle(ButtonStyle.Success)
+          )
+        ],
+        flags: MessageFlags.Ephemeral
+      });
 
       return;
     }
