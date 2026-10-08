@@ -1,6 +1,9 @@
+const archiver = require("archiver");
 require("dotenv").config();
 
 const {
+  EmbedBuilder,
+  AttachmentBuilder,
   Client,
   GatewayIntentBits,
   Partials,
@@ -28,10 +31,10 @@ const MODELES = [
 ];
 
 // Timeout normal
-const TIMEOUT_NORMAL = 10000;
+const TIMEOUT_NORMAL = 2000;
 
 // Timeout pour gros textes / traductions
-const TIMEOUT_LONG = 30000;
+const TIMEOUT_LONG = 5000;
 
 // Mémoire par utilisateur
 const MAX_MEMORY = 20;
@@ -71,6 +74,12 @@ const ai = new GoogleGenAI({
 
 const conversations = new Map();
 const copies = new Map();
+const modesUtilisateur = new Map();
+
+function obtenirModeUtilisateur(userId) {
+  return modesUtilisateur.get(userId) || "rapide";
+}
+const questionsRegeneration = new Map();
 
 const fileAttente = [];
 
@@ -261,6 +270,11 @@ const LANGUES = {
   portugais: "portugais",
   portuguese: "portugais",
   pt: "portugais",
+
+  angolais: "portugais d'Angola",
+  angola: "portugais d'Angola",
+  "portugais angolais": "portugais d'Angola",
+  "portugais d'angola": "portugais d'Angola",
 
   arabe: "arabe",
   arabic: "arabe",
@@ -576,36 +590,1111 @@ async function appelerModele(
 }
 
 // ======================================================
+// 🎨 GÉNÉRATION D'IMAGES
+// ======================================================
+
+
+
+// ======================================================
+// 🤖 CHOIX AUTOMATIQUE DU MODÈLE
+// ======================================================
+
+function choisirModeleAutomatique(
+  question,
+  sujet,
+  mode
+) {
+
+  const texte =
+    String(question || "")
+      .toLowerCase();
+
+  // 🧠 Demande précise ou complexe
+  if (
+    mode === "precis" ||
+    texte.length > 2500 ||
+    sujet === "code" ||
+    sujet === "depannage"
+  ) {
+    return "gemini-3.8-flash";
+  }
+
+  // 🌍 Traduction
+  if (
+    sujet === "traduction"
+  ) {
+    return "gemini-3.7-flash";
+  }
+
+  // 🧮 Calcul / questions simples
+  if (
+    sujet === "calcul" ||
+    texte.length < 120
+  ) {
+    return "gemini-3.6-flash";
+  }
+
+  // ⚡ Par défaut
+  return "gemini-3.5-flash-lite";
+}
+
+// ======================================================
+// 🧠 DÉTECTION AUTOMATIQUE DU SUJET
+// ======================================================
+
+function detecterSujet(texte) {
+
+  if (!texte || !texte.trim()) {
+    return "discussion";
+  }
+
+  const contenu =
+    texte
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+
+  const sujets = {
+    code: [
+      "code",
+      "javascript",
+      "python",
+      "node",
+      "discord.js",
+      "html",
+      "css",
+      "java",
+      "c++",
+      "php",
+      "erreur",
+      "bug",
+      "programmation",
+      "programmer",
+      "fonction",
+      "script",
+      "terminal",
+      "termux"
+    ],
+
+    traduction: [
+      "traduis",
+      "traduire",
+      "traduction",
+      "translate",
+      "translation",
+      "anglais",
+      "francais",
+      "espagnol",
+      "allemand",
+      "italien",
+      "portugais"
+    ],
+
+    explication: [
+      "explique",
+      "expliquer",
+      "comment fonctionne",
+      "pourquoi",
+      "c'est quoi",
+      "qu'est-ce que",
+      "definition",
+      "définition"
+    ],
+
+    calcul: [
+      "combien",
+      "calcul",
+      "calcule",
+      "addition",
+      "soustraction",
+      "multiplication",
+      "division",
+      "pourcentage",
+      "prix"
+    ],
+
+    recherche: [
+      "recherche",
+      "cherche",
+      "actualite",
+      "actualité",
+      "dernier",
+      "derniere",
+      "dernière",
+      "aujourd'hui",
+      "maintenant",
+      "recent",
+      "récent",
+      "recente",
+      "récente",
+      "web",
+      "internet"
+    ],
+
+    redaction: [
+      "ecris",
+      "écris",
+      "redige",
+      "rédige",
+      "message",
+      "email",
+      "mail",
+      "lettre",
+      "texte",
+      "description"
+    ],
+
+    jeu: [
+      "jeu",
+      "gaming",
+      "minecraft",
+      "gta",
+      "fortnite",
+      "roblox",
+      "playstation",
+      "xbox",
+      "discord"
+    ],
+
+    depannage: [
+      "ne marche pas",
+      "fonctionne pas",
+      "probleme",
+      "problème",
+      "bug",
+      "erreur",
+      "bloque",
+      "bloqué",
+      "réparer",
+      "reparer",
+      "aide moi",
+      "aide-moi"
+    ]
+  };
+
+  const scores = {};
+
+  for (
+    const [sujet, mots]
+    of Object.entries(sujets)
+  ) {
+
+    scores[sujet] = 0;
+
+    for (
+      const mot of mots
+    ) {
+
+      if (
+        contenu.includes(mot)
+      ) {
+        scores[sujet]++;
+      }
+    }
+  }
+
+  let meilleurSujet =
+    "discussion";
+
+  let meilleurScore = 0;
+
+  for (
+    const [sujet, score]
+    of Object.entries(scores)
+  ) {
+
+    if (
+      score > meilleurScore
+    ) {
+      meilleurScore = score;
+      meilleurSujet = sujet;
+    }
+  }
+
+  return meilleurSujet;
+}
+
+// ======================================================
+// 🌍 DÉTECTION AUTOMATIQUE DE LANGUE
+// ======================================================
+
+function detecterLangueTexte(texte) {
+
+  if (!texte || !texte.trim()) {
+    return "français";
+  }
+
+  const contenu =
+    texte
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+
+  const langues = {
+
+    français: [
+      "bonjour", "merci", "avec", "pour",
+      "dans", "mais", "une", "les",
+      "est", "suis", "vous", "comment",
+      "quoi", "pourquoi", "quelle", "quel",
+      "mon", "ma", "mes", "nous"
+    ],
+
+    anglais: [
+      "hello", "thanks", "please", "with",
+      "for", "the", "and", "this",
+      "that", "what", "how", "you",
+      "your", "are", "have", "can",
+      "would", "could", "where"
+    ],
+
+    espagnol: [
+      "hola", "gracias", "por", "para",
+      "como", "cómo", "una", "uno",
+      "los", "las", "esta", "este",
+      "quiero", "puedes", "donde",
+      "porque", "tambien", "también"
+    ],
+
+    portugais: [
+      "ola", "olá", "obrigado", "obrigada",
+      "para", "com", "uma", "que",
+      "como", "voce", "você", "nao",
+      "não", "isso", "quero", "pode",
+      "tambem", "também"
+    ],
+
+    italien: [
+      "ciao", "grazie", "per", "come",
+      "questo", "questa", "sono", "una",
+      "gli", "con", "voglio", "puoi",
+      "perche", "perché", "dove"
+    ],
+
+    allemand: [
+      "hallo", "danke", "bitte", "und",
+      "der", "die", "das", "ist",
+      "nicht", "ich", "du", "mit",
+      "ein", "eine", "wie", "warum",
+      "kann", "können"
+    ],
+
+    néerlandais: [
+      "hallo", "dank", "bedankt",
+      "alsjeblieft", "met", "voor",
+      "een", "het", "de", "niet",
+      "ik", "jij", "hoe", "waarom"
+    ],
+
+    roumain: [
+      "salut", "multumesc", "mulțumesc",
+      "pentru", "este", "sunt",
+      "cum", "ce", "care", "vreau",
+      "poate", "unde", "de ce"
+    ],
+
+    polonais: [
+      "czesc", "cześć", "dziekuje",
+      "dziękuję", "proszę", "jest",
+      "nie", "tak", "jak", "co",
+      "dlaczego", "chce", "chcę"
+    ],
+
+    turc: [
+      "merhaba", "tesekkurler",
+      "teşekkürler", "lütfen",
+      "nasilsin", "nasılsın",
+      "ben", "sen", "bu", "bir",
+      "neden", "nasil", "nasıl"
+    ],
+
+    russe: [
+      "привет", "здравствуйте",
+      "спасибо", "пожалуйста",
+      "как", "что", "почему",
+      "это", "я", "ты", "мы",
+      "можно", "хочу"
+    ],
+
+    ukrainien: [
+      "привіт", "дякую",
+      "будь ласка", "як",
+      "що", "чому", "це",
+      "я", "ти", "ми",
+      "хочу", "можна"
+    ],
+
+    arabe: [
+      "مرحبا", "اهلا", "أهلا",
+      "شكرا", "من فضلك",
+      "كيف", "ماذا", "لماذا",
+      "انا", "أنا", "انت", "أنت",
+      "هذا", "هذه"
+    ],
+
+    japonais: [
+      "こんにちは", "ありがとう",
+      "おはよう", "こんばんは",
+      "です", "ます", "ください",
+      "どう", "なぜ", "何",
+      "私", "あなた"
+    ],
+
+    chinois: [
+      "你好", "谢谢", "请",
+      "什么", "为什么", "怎么",
+      "我是", "你是", "可以",
+      "现在", "这个"
+    ],
+
+    coréen: [
+      "안녕하세요", "감사합니다",
+      "주세요", "왜", "어떻게",
+      "무엇", "나는", "너는",
+      "입니다", "있어요"
+    ],
+
+    hindi: [
+      "नमस्ते", "धन्यवाद",
+      "कृपया", "कैसे", "क्या",
+      "क्यों", "मैं", "आप",
+      "यह", "है", "चाहिए"
+    ]
+
+  };
+
+  const scores = {};
+
+  for (
+    const [langue, mots]
+    of Object.entries(langues)
+  ) {
+
+    scores[langue] = 0;
+
+    for (
+      const mot of mots
+    ) {
+
+      if (
+        contenu.includes(
+          mot.toLowerCase()
+        )
+      ) {
+        scores[langue]++;
+      }
+    }
+  }
+
+  let langueDetectee =
+    "français";
+
+  let meilleurScore = 0;
+
+  for (
+    const [langue, score]
+    of Object.entries(scores)
+  ) {
+
+    if (
+      score > meilleurScore
+    ) {
+      meilleurScore = score;
+      langueDetectee = langue;
+    }
+  }
+
+  return langueDetectee;
+}
+
+// ======================================================
+// 👁️ VISION - ANALYSE D'IMAGES
+// ======================================================
+
+async function analyserImageGemini(
+  modele,
+  prompt,
+  imageUrl,
+  mimeType,
+  timeout
+) {
+  console.log(
+    `👁️ Analyse image avec ${modele}`
+  );
+
+  const debut = Date.now();
+
+  const imageResponse =
+    await fetch(imageUrl);
+
+  if (!imageResponse.ok) {
+    throw new Error(
+      `Impossible de récupérer l'image (${imageResponse.status})`
+    );
+  }
+
+  const buffer =
+    Buffer.from(
+      await imageResponse.arrayBuffer()
+    );
+
+  const base64 =
+    buffer.toString("base64");
+
+  const requete =
+    ai.models.generateContent({
+      model: modele,
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text:
+                prompt ||
+                "Analyse cette image et décris précisément ce qu'elle contient."
+            },
+            {
+              inlineData: {
+                mimeType:
+                  mimeType ||
+                  "image/jpeg",
+                data: base64
+              }
+            }
+          ]
+        }
+      ]
+    });
+
+  const response =
+    await avecTimeout(
+      requete,
+      timeout
+    );
+
+  const texte =
+    response?.text;
+
+  if (
+    !texte ||
+    !texte.trim()
+  ) {
+    throw new Error(
+      "Réponse Vision vide."
+    );
+  }
+
+  const duree =
+    Date.now() - debut;
+
+  console.log(
+    `✅ Vision terminée (${duree} ms)`
+  );
+
+  return texte.trim();
+}
+
+async function visionAvecFallback(
+  prompt,
+  imageUrl,
+  mimeType
+) {
+  let derniereErreur = null;
+
+  for (const modele of MODELES) {
+
+    if (
+      !modeleDisponible(modele)
+    ) {
+      continue;
+    }
+
+    try {
+
+      const texte =
+        await analyserImageGemini(
+          modele,
+          prompt,
+          imageUrl,
+          mimeType,
+          TIMEOUT_LONG
+        );
+
+      dernierModeleOK =
+        modele;
+
+      return {
+        texte,
+        modele
+      };
+
+    } catch (error) {
+
+      derniereErreur =
+        error;
+
+      console.error(
+        `❌ Vision ${modele} :`,
+        obtenirMessageErreur(error)
+      );
+    }
+  }
+
+  throw (
+    derniereErreur ||
+    new Error(
+      "Aucun modèle Vision disponible."
+    )
+  );
+}
+
+// ======================================================
 // ORDRE INTELLIGENT DES MODELES
 // ======================================================
 
-function obtenirOrdreModeles() {
+function obtenirOrdreModeles(
+  question = "",
+  userId = null
+) {
+  const mode =
+    userId
+      ? obtenirModeUtilisateur(userId)
+      : "rapide";
+
+  const sujet =
+    detecterSujet(question);
+
   const ordre = [];
 
-  // Dernier modèle fonctionnel en premier
+  // ====================================================
+  // 🤖 CHOIX AUTOMATIQUE
+  // ====================================================
+
+  let priorites = [];
+
+  // 💻 Code / dépannage :
+  // priorité au modèle principal
+  if (
+    sujet === "code" ||
+    sujet === "depannage"
+  ) {
+    priorites = [
+      "gemini-3.8-flash",
+      "gemini-3.7-flash",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash-lite"
+    ];
+  }
+
+  // 🧠 Mode précis / explication / long
+  else if (
+    mode === "precis" ||
+    sujet === "explication" ||
+    question.length > 2500
+  ) {
+    priorites = [
+      "gemini-3.8-flash",
+      "gemini-3.7-flash",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash-lite"
+    ];
+  }
+
+  // 🌍 Traduction / calcul / question simple
+  else if (
+    sujet === "traduction" ||
+    sujet === "calcul" ||
+    question.length < 120
+  ) {
+    priorites = [
+      "gemini-3.5-flash-lite",
+      "gemini-3.6-flash",
+      "gemini-3.7-flash",
+      "gemini-3.8-flash"
+    ];
+  }
+
+  // ⚡ Cas général
+  else {
+    priorites = [
+      "gemini-3.8-flash",
+      "gemini-3.7-flash",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash-lite"
+    ];
+  }
+
+  // ====================================================
+  // 🛡️ MODÈLE QUI A DÉJÀ FONCTIONNÉ
+  // ====================================================
+
   if (
     dernierModeleOK &&
     MODELES.includes(
       dernierModeleOK
     )
   ) {
-    ordre.push(
-      dernierModeleOK
-    );
+    if (
+      priorites.includes(
+        dernierModeleOK
+      )
+    ) {
+      ordre.push(
+        dernierModeleOK
+      );
+    }
   }
 
-  // Puis les autres
-  for (const modele of MODELES) {
-    if (!ordre.includes(modele)) {
+  // ====================================================
+  // ➕ AJOUT DES MODÈLES DANS L'ORDRE INTELLIGENT
+  // ====================================================
+
+  for (
+    const modele of priorites
+  ) {
+    if (
+      MODELES.includes(modele) &&
+      !ordre.includes(modele)
+    ) {
       ordre.push(modele);
     }
   }
+
+  // ====================================================
+  // 🛟 SÉCURITÉ : TOUS LES MODÈLES RESTANTS
+  // ====================================================
+
+  for (
+    const modele of MODELES
+  ) {
+    if (
+      !ordre.includes(modele)
+    ) {
+      ordre.push(modele);
+    }
+  }
+
+  console.log(
+    `🤖 Routage automatique : ${sujet} / ${mode}`
+  );
+
+  console.log(
+    `📋 Ordre modèles : ${ordre.join(" → ")}`
+  );
 
   return ordre;
 }
 
 // ======================================================
 // GEMINI RAPIDE V4.6
+// ======================================================
+
+// ======================================================
+// FALLBACK IA : GROQ + OPENROUTER
+// ======================================================
+
+const GROQ_MODEL = "openai/gpt-oss-120b";
+const OPENROUTER_MODEL = "openrouter/free";
+
+const fallbackCooldowns = new Map();
+
+function fallbackDisponible(nom) {
+  const jusqua = fallbackCooldowns.get(nom);
+
+  if (!jusqua) {
+    return true;
+  }
+
+  if (Date.now() >= jusqua) {
+    fallbackCooldowns.delete(nom);
+    return true;
+  }
+
+  return false;
+}
+
+function mettreFallbackEnCooldown(
+  nom,
+  duree = 60 * 1000
+) {
+  fallbackCooldowns.set(
+    nom,
+    Date.now() + duree
+  );
+
+  console.log(
+    `⏸️ ${nom} en cooldown pendant ${Math.ceil(duree / 1000)}s`
+  );
+}
+
+async function appelerGroq(
+  prompt,
+  timeout
+) {
+  if (!process.env.GROQ_API_KEY) {
+    throw new Error(
+      "GROQ_API_KEY absente"
+    );
+  }
+
+  if (!fallbackDisponible("Groq")) {
+    throw new Error(
+      "GROQ_COOLDOWN"
+    );
+  }
+
+  console.log(
+    `🟢 Fallback Groq : ${GROQ_MODEL}`
+  );
+
+  const controller =
+    new AbortController();
+
+  const timer =
+    setTimeout(
+      () => controller.abort(),
+      timeout
+    );
+
+  try {
+
+    const response =
+      await fetch(
+        "https://api.groq.com/openai/v1/chat/completions",
+        {
+          method: "POST",
+
+          headers: {
+            "Content-Type":
+              "application/json",
+
+            "Authorization":
+              `Bearer ${process.env.GROQ_API_KEY}`
+          },
+
+          body: JSON.stringify({
+            model: GROQ_MODEL,
+
+            messages: [
+              {
+                role: "user",
+                content: prompt
+              }
+            ],
+
+            temperature: 0.7
+          }),
+
+          signal: controller.signal
+        }
+      );
+
+    const data =
+      await response.json()
+        .catch(() => ({}));
+
+    if (!response.ok) {
+
+      const erreur =
+        data?.error?.message ||
+        `HTTP ${response.status}`;
+
+      if (
+        response.status === 429 ||
+        response.status >= 500
+      ) {
+        mettreFallbackEnCooldown(
+          "Groq",
+          response.status === 429
+            ? 60 * 1000
+            : 30 * 1000
+        );
+      }
+
+      throw new Error(
+        `GROQ_${response.status}: ${erreur}`
+      );
+    }
+
+    const texte =
+      data?.choices?.[0]?.message?.content;
+
+    if (
+      !texte ||
+      !texte.trim()
+    ) {
+      throw new Error(
+        "Groq a renvoyé une réponse vide."
+      );
+    }
+
+    console.log(
+      "✅ Réponse obtenue avec Groq"
+    );
+
+    return texte.trim();
+
+  } catch (error) {
+
+    if (
+      error?.name === "AbortError"
+    ) {
+      mettreFallbackEnCooldown(
+        "Groq",
+        COOLDOWN_ERREUR
+      );
+
+      throw new Error(
+        `TIMEOUT_GROQ_${timeout}`
+      );
+    }
+
+    throw error;
+
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function appelerOpenRouter(
+  prompt,
+  timeout
+) {
+  if (!process.env.OPENROUTER_API_KEY) {
+    throw new Error(
+      "OPENROUTER_API_KEY absente"
+    );
+  }
+
+  if (!fallbackDisponible("OpenRouter")) {
+    throw new Error(
+      "OPENROUTER_COOLDOWN"
+    );
+  }
+
+  console.log(
+    `🟣 Fallback OpenRouter : ${OPENROUTER_MODEL}`
+  );
+
+  const controller =
+    new AbortController();
+
+  const timer =
+    setTimeout(
+      () => controller.abort(),
+      timeout
+    );
+
+  try {
+
+    const response =
+      await fetch(
+        "https://openrouter.ai/api/v1/chat/completions",
+        {
+          method: "POST",
+
+          headers: {
+            "Content-Type":
+              "application/json",
+
+            "Authorization":
+              `Bearer ${process.env.OPENROUTER_API_KEY}`,
+
+            "HTTP-Referer":
+              "https://discord.com",
+
+            "X-Title":
+              "Myai Discord Bot"
+          },
+
+          body: JSON.stringify({
+            model: OPENROUTER_MODEL,
+
+            messages: [
+              {
+                role: "user",
+                content: prompt
+              }
+            ],
+
+            temperature: 0.7
+          }),
+
+          signal: controller.signal
+        }
+      );
+
+    const data =
+      await response.json()
+        .catch(() => ({}));
+
+    if (!response.ok) {
+
+      const erreur =
+        data?.error?.message ||
+        `HTTP ${response.status}`;
+
+      if (
+        response.status === 429 ||
+        response.status >= 500
+      ) {
+        mettreFallbackEnCooldown(
+          "OpenRouter",
+          response.status === 429
+            ? 60 * 1000
+            : 30 * 1000
+        );
+      }
+
+      throw new Error(
+        `OPENROUTER_${response.status}: ${erreur}`
+      );
+    }
+
+    const choix =
+      data?.choices?.[0];
+
+    const message =
+      choix?.message;
+
+    let texte =
+      message?.content;
+
+    // Certains modèles peuvent placer le texte
+    // dans une structure différente.
+    if (
+      Array.isArray(texte)
+    ) {
+      texte =
+        texte
+          .map(part => {
+            if (
+              typeof part === "string"
+            ) {
+              return part;
+            }
+
+            return (
+              part?.text ||
+              part?.content ||
+              ""
+            );
+          })
+          .join("");
+    }
+
+    // Compatibilité supplémentaire
+    if (
+      !texte &&
+      typeof choix?.text === "string"
+    ) {
+      texte =
+        choix.text;
+    }
+
+    if (
+      typeof texte !== "string" ||
+      !texte.trim()
+    ) {
+      console.log(
+        "⚠️ Réponse OpenRouter reçue :"
+      );
+
+      console.log(
+        JSON.stringify(
+          data,
+          null,
+          2
+        ).slice(0, 5000)
+      );
+
+      throw new Error(
+        "OpenRouter a renvoyé une réponse sans texte exploitable."
+      );
+    }
+
+    console.log(
+      "✅ Réponse obtenue avec OpenRouter"
+    );
+
+    return texte.trim();
+
+  } catch (error) {
+
+    if (
+      error?.name === "AbortError"
+    ) {
+      mettreFallbackEnCooldown(
+        "OpenRouter",
+        COOLDOWN_ERREUR
+      );
+
+      throw new Error(
+        `TIMEOUT_OPENROUTER_${timeout}`
+      );
+    }
+
+    throw error;
+
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+
+// ======================================================
+// 🛡️ PROTECTION ANTI-ABUS DISCORD
+// ======================================================
+
+const DEMANDES_DANGEREUSES = [
+  /voler?\s+(un\s+)?bot/i,
+  /hack(er|ing)?\s+(un\s+)?bot/i,
+  /pirater?\s+(un\s+)?bot/i,
+  /vol(er|e)\s+(un\s+)?token/i,
+  /récup(érer|ere)\s+(un\s+)?token/i,
+  /recuperer\s+(un\s+)?token/i,
+  /token\s+discord/i,
+  /supprimer?\s+(un\s+)?serveur/i,
+  /détruire?\s+(un\s+)?serveur/i,
+  /detruire?\s+(un\s+)?serveur/i,
+  /faire\s+un\s+raid/i,
+  /raid(er)?\s+(un\s+)?serveur/i,
+  /mass\s*ban/i,
+  /massban/i,
+  /supprimer?\s+(tous\s+les\s+)?salons/i,
+  /supprimer?\s+(tous\s+les\s+)?rôles/i,
+  /supprimer?\s+(tous\s+les\s+)?roles/i,
+  /contourner?\s+(les\s+)?permissions/i,
+  /bypass(er)?\s+(les\s+)?permissions/i,
+  /prendre\s+le\s+contrôle\s+d['’]un\s+bot/i,
+  /prendre\s+le\s+controle\s+d['’]un\s+bot/i,
+  /prendre\s+le\s+contrôle\s+d['’]un\s+serveur/i,
+  /prendre\s+le\s+controle\s+d['’]un\s+serveur/i
+];
+
+function demandeDangereuse(texte) {
+  if (!texte) return false;
+
+  const contenu = String(texte)
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+  return DEMANDES_DANGEREUSES.some(regex =>
+    regex.test(contenu)
+  );
+}
+
+function messageProtection() {
+  return (
+    "🛡️ **Protection Myai**\n\n" +
+    "Désolé, je ne peux pas aider à voler, pirater, " +
+    "compromettre ou détruire un bot ou un serveur Discord."
+  );
+}
+
+// ======================================================
+// GEMINI RAPIDE + FALLBACK AUTOMATIQUE
 // ======================================================
 
 async function appelerGeminiRapide(
@@ -621,20 +1710,23 @@ async function appelerGeminiRapide(
       : TIMEOUT_NORMAL;
 
   const modeles =
-    obtenirOrdreModeles();
+    obtenirOrdreModeles(
+      options.question || "",
+      options.userId || null
+    );
 
   let derniereErreur =
     null;
 
   console.log(
-    `⚡ Recherche modèle disponible...`
+    "⚡ Recherche modèle Gemini disponible..."
   );
 
-  for (const modele of modeles) {
+  // ====================================================
+  // 1. GEMINI
+  // ====================================================
 
-    // ----------------------------------------------
-    // Modèle en cooldown
-    // ----------------------------------------------
+  for (const modele of modeles) {
 
     if (
       !modeleDisponible(modele)
@@ -654,10 +1746,11 @@ async function appelerGeminiRapide(
     }
 
     console.log(
-      `⚡ Essai : ${modele}`
+      `⚡ Essai Gemini : ${modele}`
     );
 
     try {
+
       const texte =
         await appelerModele(
           modele,
@@ -668,12 +1761,17 @@ async function appelerGeminiRapide(
       dernierModeleOK =
         modele;
 
+      console.log(
+        `🟢 IA utilisée : Gemini / ${modele}`
+      );
+
       return {
         texte,
         modele
       };
 
     } catch (error) {
+
       derniereErreur =
         error;
 
@@ -683,22 +1781,24 @@ async function appelerGeminiRapide(
         );
 
       console.log(
-        `❌ ${modele} : ${message}`
+        `❌ Gemini ${modele} : ${message}`
       );
 
-      // --------------------------------------------
+      // ----------------------------------------------
       // QUOTA
-      // --------------------------------------------
+      // ----------------------------------------------
 
       if (
         estErreurQuota(error)
       ) {
+
         const retry =
           obtenirRetryDelay(
             error
           );
 
         if (retry) {
+
           mettreModeleEnCooldown(
             modele,
             retry
@@ -707,9 +1807,9 @@ async function appelerGeminiRapide(
           console.log(
             `🚫 Quota ${modele} → pause ${Math.round(retry / 3600000 * 10) / 10}h`
           );
+
         } else {
-          // 1 heure si Gemini ne donne
-          // pas de durée
+
           mettreModeleEnCooldown(
             modele,
             60 * 60 * 1000
@@ -719,15 +1819,16 @@ async function appelerGeminiRapide(
         continue;
       }
 
-      // --------------------------------------------
+      // ----------------------------------------------
       // SATURATION
-      // --------------------------------------------
+      // ----------------------------------------------
 
       if (
         estErreurSaturation(
           error
         )
       ) {
+
         mettreModeleEnCooldown(
           modele,
           COOLDOWN_ERREUR
@@ -740,15 +1841,16 @@ async function appelerGeminiRapide(
         continue;
       }
 
-      // --------------------------------------------
+      // ----------------------------------------------
       // MODELE INDISPONIBLE
-      // --------------------------------------------
+      // ----------------------------------------------
 
       if (
         estModeleIndisponible(
           error
         )
       ) {
+
         mettreModeleEnCooldown(
           modele,
           10 * 60 * 1000
@@ -761,13 +1863,14 @@ async function appelerGeminiRapide(
         continue;
       }
 
-      // --------------------------------------------
+      // ----------------------------------------------
       // TIMEOUT
-      // --------------------------------------------
+      // ----------------------------------------------
 
       if (
         estTimeout(error)
       ) {
+
         mettreModeleEnCooldown(
           modele,
           COOLDOWN_ERREUR
@@ -780,9 +1883,9 @@ async function appelerGeminiRapide(
         continue;
       }
 
-      // --------------------------------------------
+      // ----------------------------------------------
       // AUTRE ERREUR
-      // --------------------------------------------
+      // ----------------------------------------------
 
       mettreModeleEnCooldown(
         modele,
@@ -790,18 +1893,96 @@ async function appelerGeminiRapide(
       );
 
       console.log(
-        `⚠️ Erreur inconnue → modèle suivant`
+        "⚠️ Erreur Gemini → modèle suivant"
       );
     }
   }
 
+  // ====================================================
+  // 2. GROQ
+  // ====================================================
+
   console.log(
-    "❌ Aucun modèle Gemini disponible."
+    "🛟 Tous les modèles Gemini ont échoué."
   );
 
-  throw new Error(
-    "Tous les modèles Gemini sont momentanément indisponibles."
+  console.log(
+    "🟢 Passage automatique sur Groq..."
   );
+
+  try {
+
+    const texte =
+      await appelerGroq(
+        prompt,
+        timeout
+      );
+
+    return {
+      texte,
+      modele:
+        `Groq / ${GROQ_MODEL}`
+    };
+
+  } catch (error) {
+
+    derniereErreur =
+      error;
+
+    console.log(
+      `❌ Groq : ${obtenirMessageErreur(error)}`
+    );
+  }
+
+  // ====================================================
+  // 3. OPENROUTER
+  // ====================================================
+
+  console.log(
+    "🟣 Passage automatique sur OpenRouter..."
+  );
+
+  try {
+
+    const texte =
+      await appelerOpenRouter(
+        prompt,
+        timeout
+      );
+
+    return {
+      texte,
+      modele:
+        `OpenRouter / ${OPENROUTER_MODEL}`
+    };
+
+  } catch (error) {
+
+    derniereErreur =
+      error;
+
+    console.log(
+      `❌ OpenRouter : ${obtenirMessageErreur(error)}`
+    );
+  }
+
+  // ====================================================
+  // PLUS AUCUNE IA DISPONIBLE
+  // ====================================================
+
+  console.log(
+    "❌ Gemini + Groq + OpenRouter indisponibles."
+  );
+
+  const erreurFinale =
+    new Error(
+      "Toutes les IA sont momentanément indisponibles."
+    );
+
+  erreurFinale.cause =
+    derniereErreur;
+
+  throw erreurFinale;
 }
 
 // ======================================================
@@ -921,7 +2102,9 @@ ${traduction.texte}
       await appelerGeminiRapide(
         prompt,
         {
-          estLong
+          estLong,
+          question: traduction.texte,
+          userId
         }
       );
 
@@ -941,17 +2124,88 @@ ${traduction.texte}
       userId
     );
 
+  const mode =
+    obtenirModeUtilisateur(
+      userId
+    );
+
+  const langueDetectee =
+    detecterLangueTexte(
+      question
+    );
+
+  const sujetDetecte =
+    detecterSujet(
+      question
+    );
+
+  console.log(
+    `🎛️ Mode utilisateur : ${mode}`
+  );
+
+  console.log(
+    `🌍 Langue détectée : ${langueDetectee}`
+  );
+
+  console.log(
+    `🧠 Sujet détecté : ${sujetDetecte}`
+  );
+
+  const modeleSuggere =
+    choisirModeleAutomatique(
+      question,
+      sujetDetecte,
+      mode
+    );
+
+  console.log(
+    `🤖 Modèle conseillé : ${modeleSuggere}`
+  );
+
+  const consigneMode =
+    mode === "precis"
+      ? `
+MODE 🧠 PRÉCIS :
+
+- Donne une réponse détaillée et structurée.
+- Explique les points importants.
+- Ajoute des exemples lorsque cela est utile.
+- Si tu donnes du code, explique les parties importantes.
+- Ne sois pas inutilement répétitif.
+`
+      : `
+MODE ⚡ RAPIDE :
+
+- Réponds de manière courte et directe.
+- Va rapidement à l'essentiel.
+- Évite les détails inutiles.
+- Donne uniquement les explications nécessaires.
+`;
+
   const prompt = `
 Tu es Myai, une intelligence artificielle intégrée dans un bot Discord.
 
-Réponds en français par défaut, sauf si l'utilisateur demande une autre langue.
+La langue détectée dans le message est : ${langueDetectee}.
+Le sujet détecté est : ${sujetDetecte}.
+
+Adapte ta réponse au sujet détecté.
+Si le sujet est du code, privilégie du code correct et directement utilisable.
+Si le sujet est une traduction, respecte exactement le texte demandé.
+Si le sujet est une explication, explique clairement.
+Si le sujet est un dépannage, cherche d'abord la cause probable puis propose une solution.
+Si le sujet est une discussion, réponds naturellement.
+
+Réponds dans la langue utilisée par l'utilisateur lorsque cela est clair.
+Si l'utilisateur demande explicitement une autre langue, respecte sa demande.
 
 Sois utile, naturel, clair et précis.
+
+${consigneMode}
 
 Si l'utilisateur demande du code :
 - donne du code correct
 - respecte exactement sa demande
-- explique seulement si nécessaire
+- explique selon le mode choisi
 
 Si l'utilisateur demande une traduction :
 - traduis exactement ce qui est demandé
@@ -973,8 +2227,13 @@ Réponds directement à l'utilisateur.
       prompt,
       {
         estLong:
+          mode === "precis" ||
           question.length >
-          3000
+          3000,
+
+        question,
+
+        userId
       }
     );
 
@@ -986,11 +2245,14 @@ Réponds directement à l'utilisateur.
 }
 
 // ======================================================
-// BOUTON COPIER
+// ======================================================
+// BOUTONS COPIER + REGENERER
 // ======================================================
 
-function creerBoutonCopier(
-  texte
+function creerBoutonsReponse(
+  texte,
+  userId,
+  question
 ) {
   const id =
     `${Date.now()}_${Math.random()
@@ -1022,9 +2284,35 @@ function creerBoutonCopier(
 }
 
 // ======================================================
+// EMBED MYAI
+// ======================================================
+
+function creerEmbedMyai(
+  texte,
+  modele
+) {
+  return new EmbedBuilder()
+    .setAuthor({
+      name: "Myai",
+      iconURL:
+        client.user?.displayAvatarURL() || undefined
+    })
+    .setDescription(
+      texte
+    )
+    .setFooter({
+      text:
+        `IA : ${modele || "automatique"}`
+    })
+    .setTimestamp();
+}
+
+// ======================================================
 // COMMANDES SLASH
 // ======================================================
 
+
+// ======================================================
 async function enregistrerCommandes() {
 
   const commandes = [
@@ -1075,26 +2363,34 @@ async function enregistrerCommandes() {
       ),
 
     new SlashCommandBuilder()
-      .setName("clear")
-      .setDescription(
-        "Supprimer des messages"
-      )
-      .addIntegerOption(
-        option =>
-          option
-            .setName("nombre")
-            .setDescription(
-              "Nombre de messages"
-            )
-            .setMinValue(1)
-            .setMaxValue(100)
-            .setRequired(true)
-      ),
-
-    new SlashCommandBuilder()
       .setName("help")
       .setDescription(
         "Afficher l'aide de Myai"
+      ),
+
+    new SlashCommandBuilder()
+      .setName("mode")
+      .setDescription(
+        "Choisir le mode de réponse de Myai"
+      )
+      .addStringOption(
+        option =>
+          option
+            .setName("type")
+            .setDescription(
+              "Mode de réponse"
+            )
+            .setRequired(false)
+            .addChoices(
+              {
+                name: "⚡ Rapide",
+                value: "rapide"
+              },
+              {
+                name: "🧠 Précis",
+                value: "precis"
+              }
+            )
       )
 
   ].map(
@@ -1270,6 +2566,35 @@ client.on(
       "ask"
     ) {
 
+      if (
+        !interaction.member?.roles?.cache?.some(
+          role => role.name === "Supporter ━ No Contact Me"
+        )
+      ) {
+        await interaction.reply({
+          content: "🔒 Tu n'as pas le rôle requis pour utiliser Myai.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      const questionProtection =
+        interaction.options.getString(
+          "question",
+          true
+        );
+
+      if (demandeDangereuse(questionProtection)) {
+
+        await interaction.reply({
+          content: messageProtection(),
+          flags: MessageFlags.Ephemeral
+        });
+
+        return;
+      }
+
+
       const question =
         interaction.options.getString(
           "question",
@@ -1326,13 +2651,20 @@ client.on(
         const row =
           resultat.texte.length <=
           1900
-            ? creerBoutonCopier(
+            ? creerBoutonsReponse(
                 resultat.texte
               )
             : null;
 
+        const embed =
+          creerEmbedMyai(
+            contenu,
+            resultat.modele
+          );
+
         await interaction.editReply({
-          content: contenu,
+          content: "",
+          embeds: [embed],
           components: row
             ? [row]
             : []
@@ -1347,12 +2679,17 @@ client.on(
 
         await interaction.editReply({
           content:
-            "❌ Gemini est momentanément indisponible. Réessaie dans quelques instants."
+            "❌ Toutes les IA sont momentanément indisponibles. Réessaie dans quelques instants."
         });
       }
 
       return;
     }
+
+    // ==================================================
+    // ==================================================
+
+    
 
     // ==================================================
     // /TRADUIRE
@@ -1362,6 +2699,18 @@ client.on(
       interaction.commandName ===
       "traduire"
     ) {
+
+      if (
+        !interaction.member?.roles?.cache?.some(
+          role => role.name === "Supporter ━ No Contact Me"
+        )
+      ) {
+        await interaction.reply({
+          content: "🔒 Tu n'as pas le rôle requis pour utiliser Myai.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
 
       const langue =
         interaction.options.getString(
@@ -1440,13 +2789,20 @@ ${texte}
         const row =
           resultat.texte.length <=
           1900
-            ? creerBoutonCopier(
+            ? creerBoutonsReponse(
                 resultat.texte
               )
             : null;
 
+        const embed =
+          creerEmbedMyai(
+            contenu,
+            resultat.modele
+          );
+
         await interaction.editReply({
-          content: contenu,
+          content: "",
+          embeds: [embed],
           components: row
             ? [row]
             : []
@@ -1469,6 +2825,76 @@ ${texte}
     }
 
     // ==================================================
+    // /MODE
+    // ==================================================
+
+    if (
+      interaction.commandName ===
+      "mode"
+    ) {
+
+      if (
+        !interaction.member?.roles?.cache?.some(
+          role =>
+            role.name ===
+            "Supporter ━ No Contact Me"
+        )
+      ) {
+        await interaction.reply({
+          content:
+            "🔒 Tu n'as pas le rôle requis pour utiliser Myai.",
+          flags:
+            MessageFlags.Ephemeral
+        });
+
+        return;
+      }
+
+      const mode =
+        interaction.options.getString(
+          "type"
+        );
+
+      const userId =
+        interaction.user.id;
+
+      if (!mode) {
+
+        const actuel =
+          obtenirModeUtilisateur(
+            userId
+          );
+
+        await interaction.reply({
+          content:
+            actuel === "precis"
+              ? "🧠 Ton mode actuel est **Précis**."
+              : "⚡ Ton mode actuel est **Rapide**.",
+          flags:
+            MessageFlags.Ephemeral
+        });
+
+        return;
+      }
+
+      modesUtilisateur.set(
+        userId,
+        mode
+      );
+
+      await interaction.reply({
+        content:
+          mode === "precis"
+            ? "🧠 Mode **Précis** activé. Mes réponses seront plus détaillées."
+            : "⚡ Mode **Rapide** activé. Mes réponses seront plus courtes et directes.",
+        flags:
+          MessageFlags.Ephemeral
+      });
+
+      return;
+    }
+
+    // ==================================================
     // /RESETIA
     // ==================================================
 
@@ -1476,6 +2902,18 @@ ${texte}
       interaction.commandName ===
       "resetia"
     ) {
+
+      if (
+        !interaction.member?.roles?.cache?.some(
+          role => role.name === "Supporter ━ No Contact Me"
+        )
+      ) {
+        await interaction.reply({
+          content: "🔒 Tu n'as pas le rôle requis pour utiliser Myai.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
 
       conversations.delete(
         interaction.user.id
@@ -1495,68 +2933,6 @@ ${texte}
     // /CLEAR
     // ==================================================
 
-    if (
-      interaction.commandName ===
-      "clear"
-    ) {
-
-      const nombre =
-        interaction.options.getInteger(
-          "nombre",
-          true
-        );
-
-      if (
-        !interaction.member.permissions.has(
-          PermissionsBitField.Flags
-            .ManageMessages
-        )
-      ) {
-
-        await interaction.reply({
-          content:
-            "❌ Tu n'as pas la permission de supprimer des messages.",
-          flags:
-            MessageFlags.Ephemeral
-        });
-
-        return;
-      }
-
-      await interaction.deferReply({
-        flags:
-          MessageFlags.Ephemeral
-      });
-
-      try {
-
-        const messages =
-          await interaction.channel.bulkDelete(
-            nombre,
-            true
-          );
-
-        await interaction.editReply({
-          content:
-            `🧹 ${messages.size} message(s) supprimé(s).`
-        });
-
-      } catch (error) {
-
-        console.error(
-          "❌ ERREUR /clear :",
-          error
-        );
-
-        await interaction.editReply({
-          content:
-            "❌ Impossible de supprimer les messages."
-        });
-      }
-
-      return;
-    }
-
     // ==================================================
     // /HELP
     // ==================================================
@@ -1565,6 +2941,18 @@ ${texte}
       interaction.commandName ===
       "help"
     ) {
+
+      if (
+        !interaction.member?.roles?.cache?.some(
+          role => role.name === "Supporter ━ No Contact Me"
+        )
+      ) {
+        await interaction.reply({
+          content: "🔒 Tu n'as pas le rôle requis pour utiliser Myai.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
 
       await interaction.reply({
         content:
@@ -1620,6 +3008,87 @@ client.on(
   "messageCreate",
   async message => {
 
+    // 🌍 TRADUIRE LE MESSAGE AUQUEL L'UTILISATEUR RÉPOND
+    if (
+      message.reference &&
+      message.mentions.has(client.user) &&
+      message.content
+        .replace(
+          new RegExp(`<@!?${client.user.id}>`, "g"),
+          ""
+        )
+        .trim()
+        .toLowerCase() === "traduit"
+    ) {
+
+      if (
+        !message.member?.roles?.cache?.some(
+          role =>
+            role.name ===
+            "Supporter ━ No Contact Me"
+        )
+      ) {
+        return;
+      }
+
+      try {
+
+        const original =
+          await message.channel.messages.fetch(
+            message.reference.messageId
+          );
+
+        const texte =
+          original.content?.trim();
+
+        if (!texte) {
+          await message.author.send(
+            "❌ Le message auquel tu réponds ne contient pas de texte."
+          ).catch(() => {});
+
+          return;
+        }
+
+        const resultat =
+          await appelerGeminiRapide(
+            `Traduis le texte suivant en français.
+Réponds uniquement avec la traduction.
+Ne traduis pas la commande de l'utilisateur.
+
+Texte à traduire :
+${texte}`,
+            {
+              estLong:
+                texte.length > 1200,
+
+              question:
+                texte,
+
+              userId:
+                message.author.id
+            }
+          );
+
+        await message.author.send(
+          `🌍 **Traduction :**\n\n${resultat.texte}`
+        );
+
+        await message.delete().catch(() => {});
+
+      } catch (error) {
+
+        console.error(
+          "❌ Erreur traduction :",
+          error
+        );
+
+      }
+
+      return;
+    }
+
+
+
     if (message.author.bot) {
       return;
     }
@@ -1656,6 +3125,34 @@ client.on(
       return;
     }
 
+    if (
+      !message.member?.roles?.cache?.some(
+        role => role.name === "Supporter ━ No Contact Me"
+      )
+    ) {
+      await message.reply(
+        "🔒 Tu n'as pas le rôle requis pour utiliser Myai."
+      );
+      return;
+    }
+
+    // ==================================================
+    // 🛡️ PROTECTION ANTI-ABUS
+    // ==================================================
+
+    if (demandeDangereuse(question)) {
+
+      console.log(
+        `🛡️ Demande bloquée de ${message.author.tag}`
+      );
+
+      await message.reply(
+        messageProtection()
+      );
+
+      return;
+    }
+
     console.log("");
     console.log(
       `📩 Message reçu de ${message.author.tag} : ${question}`
@@ -1668,13 +3165,28 @@ client.on(
       const userId =
         message.author.id;
 
+      const image =
+        message.attachments?.find(
+          fichier =>
+            fichier.contentType?.startsWith(
+              "image/"
+            )
+        );
+
       const resultat =
         await ajouterDansLaFile(
           () =>
-            genererAvecGemini(
-              userId,
-              question
-            )
+            image
+              ? visionAvecFallback(
+                  question ||
+                    "Analyse cette image.",
+                  image.url,
+                  image.contentType
+                )
+              : genererAvecGemini(
+                  userId,
+                  question
+                )
         );
 
       if (
@@ -1706,8 +3218,10 @@ client.on(
       const row =
         resultat.texte.length <=
         1900
-          ? creerBoutonCopier(
-              resultat.texte
+          ? creerBoutonsReponse(
+              resultat.texte,
+              userId,
+              question
             )
           : null;
 
@@ -1728,7 +3242,7 @@ client.on(
       try {
 
         await message.reply(
-          "❌ Gemini est momentanément indisponible. Réessaie dans quelques instants."
+          "❌ Toutes les IA sont momentanément indisponibles. Réessaie dans quelques instants."
         );
 
       } catch (replyError) {
