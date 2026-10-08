@@ -79,6 +79,28 @@ const modesUtilisateur = new Map();
 function obtenirModeUtilisateur(userId) {
   return modesUtilisateur.get(userId) || "rapide";
 }
+
+function obtenirModeEffectif(userId, question = "") {
+  const mode = obtenirModeUtilisateur(userId);
+
+  if (mode !== "auto") {
+    return mode;
+  }
+
+  const texte = String(question || "").trim();
+  const sujet = detecterSujet(texte);
+
+  if (
+    sujet === "code" ||
+    sujet === "depannage" ||
+    sujet === "explication" ||
+    texte.length > 1200
+  ) {
+    return "precis";
+  }
+
+  return "rapide";
+}
 const questionsRegeneration = new Map();
 
 const fileAttente = [];
@@ -2259,8 +2281,9 @@ ${traduction.texte}
     );
 
   const mode =
-    obtenirModeUtilisateur(
-      userId
+    obtenirModeEffectif(
+      userId,
+      question
     );
 
   const langueDetectee =
@@ -2506,6 +2529,21 @@ async function enregistrerCommandes() {
       ),
 
     new SlashCommandBuilder()
+      .setName("detecter")
+      .setDescription(
+        "Détecter automatiquement la langue d'un texte"
+      )
+      .addStringOption(
+        option =>
+          option
+            .setName("texte")
+            .setDescription(
+              "Texte à analyser"
+            )
+            .setRequired(true)
+      ),
+
+    new SlashCommandBuilder()
       .setName("resetia")
       .setDescription(
         "Réinitialiser ta mémoire avec Myai"
@@ -2707,7 +2745,77 @@ client.on(
     }
 
     // ==================================================
-    // /ASK
+    // /DETECTER
+    // ==================================================
+
+    if (
+      interaction.commandName ===
+      "detecter"
+    ) {
+
+      if (
+        !interaction.member?.roles?.cache?.some(
+          role =>
+            role.name ===
+            "Supporter ━ No Contact Me"
+        )
+      ) {
+        await interaction.reply({
+          content:
+            "🔒 Tu n'as pas le rôle requis pour utiliser Myai.",
+          flags:
+            MessageFlags.Ephemeral
+        });
+
+        return;
+      }
+
+      const texte =
+        interaction.options.getString(
+          "texte"
+        );
+
+      const langue =
+        detecterLangueTexte(
+          texte
+        );
+
+      const noms = {
+        français: "🇫🇷 Français",
+        anglais: "🇬🇧 Anglais",
+        espagnol: "🇪🇸 Espagnol",
+        portugais: "🇵🇹 Portugais",
+        italien: "🇮🇹 Italien",
+        allemand: "🇩🇪 Allemand",
+        néerlandais: "🇳🇱 Néerlandais",
+        roumain: "🇷🇴 Roumain",
+        polonais: "🇵🇱 Polonais",
+        turc: "🇹🇷 Turc",
+        russe: "🇷🇺 Russe",
+        ukrainien: "🇺🇦 Ukrainien",
+        arabe: "🇸🇦 Arabe",
+        japonais: "🇯🇵 Japonais",
+        chinois: "🇨🇳 Chinois",
+        coréen: "🇰🇷 Coréen",
+        hindi: "🇮🇳 Hindi"
+      };
+
+      await interaction.reply({
+        embeds: [
+          creerEmbedMyai(
+            `🌍 **Langue détectée :** ${noms[langue] || langue}`,
+            "Détection automatique"
+          )
+        ],
+        flags:
+          MessageFlags.Ephemeral
+      });
+
+      return;
+    }
+
+    // ==================================================
+    // /CORRIGER
     // ==================================================
 
     if (
@@ -2758,7 +2866,8 @@ ${texte}
             {
               estLong:
                 texte.length > 1200,
-              question: texte,
+              question:
+                texte,
               userId:
                 interaction.user.id
             }
@@ -2787,131 +2896,9 @@ ${texte}
       return;
     }
 
+    // ==================================================
+
     if (
-      interaction.commandName ===
-      "ask"
-    ) {
-
-      if (
-        !interaction.member?.roles?.cache?.some(
-          role => role.name === "Supporter ━ No Contact Me"
-        )
-      ) {
-        await interaction.reply({
-          content: "🔒 Tu n'as pas le rôle requis pour utiliser Myai.",
-          flags: MessageFlags.Ephemeral
-        });
-        return;
-      }
-
-      const questionProtection =
-        interaction.options.getString(
-          "question",
-          true
-        );
-
-      if (demandeDangereuse(questionProtection)) {
-
-        await interaction.reply({
-          content: messageProtection(),
-          flags: MessageFlags.Ephemeral
-        });
-
-        return;
-      }
-
-
-      const question =
-        interaction.options.getString(
-          "question",
-          true
-        );
-
-      const userId =
-        interaction.user.id;
-
-      console.log("");
-      console.log(
-        `📨 /ask par ${interaction.user.tag} : ${question}`
-      );
-
-      await interaction.deferReply();
-
-      try {
-
-        const resultat =
-          await ajouterDansLaFile(
-            () =>
-              genererAvecGemini(
-                userId,
-                question
-              )
-          );
-
-        if (
-          !resultat.traduction
-        ) {
-
-          ajouterConversation(
-            userId,
-            "user",
-            question
-          );
-
-          ajouterConversation(
-            userId,
-            "assistant",
-            resultat.texte
-          );
-        }
-
-        const contenu =
-          resultat.texte.length >
-          1900
-            ? resultat.texte.slice(
-                0,
-                1900
-              ) + "..."
-            : resultat.texte;
-
-        const row =
-          resultat.texte.length <=
-          1900
-            ? creerBoutonsReponse(
-                resultat.texte
-              )
-            : null;
-
-        const embed =
-          creerEmbedMyai(
-            contenu,
-            resultat.modele
-          );
-
-        await interaction.editReply({
-          content: "",
-          embeds: [embed],
-          components: row
-            ? [row]
-            : []
-        });
-
-      } catch (error) {
-
-        console.error(
-          "❌ ERREUR /ask :",
-          error
-        );
-
-        await interaction.editReply({
-          content:
-            "❌ Toutes les IA sont momentanément indisponibles. Réessaie dans quelques instants."
-        });
-      }
-
-      return;
-    }
-
     // ==================================================
     // ==================================================
 
@@ -2921,7 +2908,6 @@ ${texte}
     // /TRADUIRE
     // ==================================================
 
-    if (
       interaction.commandName ===
       "traduire"
     ) {
