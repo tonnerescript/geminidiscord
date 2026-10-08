@@ -2815,6 +2815,99 @@ client.on(
     }
 
     // ==================================================
+    // /ASK
+    // ==================================================
+
+    if (
+      interaction.commandName ===
+      "ask"
+    ) {
+
+      if (
+        !interaction.member?.roles?.cache?.some(
+          role =>
+            role.name ===
+            "Supporter ━ No Contact Me"
+        )
+      ) {
+        await interaction.reply({
+          content:
+            "🔒 Tu n'as pas le rôle requis pour utiliser Myai.",
+          flags:
+            MessageFlags.Ephemeral
+        });
+
+        return;
+      }
+
+      const question =
+        interaction.options.getString(
+          "question"
+        );
+
+      await interaction.deferReply();
+
+      try {
+        const resultat =
+          await appelerGeminiRapide(
+            question,
+            {
+              estLong:
+                question.length > 1200,
+              question,
+              userId:
+                interaction.user.id
+            }
+          );
+
+        const texte =
+          resultat.texte ||
+          resultat;
+
+        const id =
+          `${interaction.user.id}_${Date.now()}`;
+
+        copies.set(
+          id,
+          texte
+        );
+
+        await interaction.editReply({
+          embeds: [
+            creerEmbedMyai(
+              texte,
+              resultat.modele
+            )
+          ],
+          components: [
+            new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setCustomId(
+                  `copier_${id}`
+                )
+                .setLabel("Copier")
+                .setStyle(
+                  ButtonStyle.Secondary
+                )
+              )
+          ]
+        });
+
+      } catch (error) {
+        console.error(
+          "❌ Erreur /ask :",
+          error
+        );
+
+        await interaction.editReply(
+          "❌ Impossible d'obtenir une réponse pour le moment."
+        );
+      }
+
+      return;
+    }
+
+    // ==================================================
     // /CORRIGER
     // ==================================================
 
@@ -2822,6 +2915,8 @@ client.on(
       interaction.commandName ===
       "corriger"
     ) {
+
+      console.log("🟣 /corriger reçu");
 
       if (
         !interaction.member?.roles?.cache?.some(
@@ -2845,7 +2940,125 @@ client.on(
           "texte"
         );
 
+      try {
+
+        await interaction.deferReply();
+
+        const prompt = `
+Corrige l'orthographe, la grammaire,
+la conjugaison et la ponctuation.
+
+Garde exactement le sens du texte.
+Ne donne aucune explication.
+Retourne uniquement le texte corrigé.
+
+Texte :
+${texte}
+`;
+
+        const resultat =
+          await appelerGeminiRapide(
+            prompt,
+            {
+              estLong:
+                texte.length > 1200,
+              question:
+                texte,
+              userId:
+                interaction.user.id
+            }
+          );
+
+        const texteCorrige =
+          resultat.texte ||
+          resultat;
+
+        const id =
+          `${interaction.user.id}_${Date.now()}`;
+
+        copies.set(
+          id,
+          texteCorrige
+        );
+
+        console.log(
+          "🟢 /corriger : bouton Copier préparé",
+          id
+        );
+
+        await interaction.editReply({
+          embeds: [
+            creerEmbedMyai(
+              texteCorrige,
+              resultat.modele
+            )
+          ],
+          components: [
+            new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setCustomId(
+                  `copier_${id}`
+                )
+                .setLabel("Copier")
+                .setStyle(
+                  ButtonStyle.Secondary
+                )
+            )
+          ]
+        });
+
+      } catch (error) {
+
+        console.error(
+          "❌ Erreur /corriger :",
+          error
+        );
+
+        if (
+          interaction.deferred ||
+          interaction.replied
+        ) {
+          await interaction.editReply(
+            "❌ Impossible de corriger ce texte pour le moment."
+          );
+        }
+      }
+
+      return;
+    }
+
+    // ==================================================
+
+    if (
+      interaction.commandName ===
+      "corriger"
+    ) {
+
+      console.log("🟣 /corriger reçu");
+
       await interaction.deferReply();
+
+      if (
+        !interaction.member?.roles?.cache?.some(
+          role =>
+            role.name ===
+            "Supporter ━ No Contact Me"
+        )
+      ) {
+        await interaction.reply({
+          content:
+            "🔒 Tu n'as pas le rôle requis pour utiliser Myai.",
+          flags:
+            MessageFlags.Ephemeral
+        });
+
+        return;
+      }
+
+      const texte =
+        interaction.options.getString(
+          "texte"
+        );
 
       try {
         const prompt = `
@@ -2873,11 +3086,37 @@ ${texte}
             }
           );
 
+        const texteCorrige =
+          resultat.texte ||
+          resultat;
+
+        const id =
+          `${interaction.user.id}_${Date.now()}`;
+
+        copies.set(
+          id,
+          texteCorrige
+        );
+
+        console.log("🟢 /corriger : bouton Copier préparé", id);
+
         await interaction.editReply({
           embeds: [
             creerEmbedMyai(
-              resultat.texte || resultat,
+              texteCorrige,
               resultat.modele
+            )
+          ],
+          components: [
+            new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setCustomId(
+                  `copier_${id}`
+                )
+                .setLabel("Copier")
+                .setStyle(
+                  ButtonStyle.Secondary
+                )
             )
           ]
         });
