@@ -608,49 +608,43 @@ function analyserTraduction(texte) {
 
 function obtenirConversation(userId) {
   if (!conversations.has(userId)) {
-    conversations.set(
-      userId,
-      []
-    );
+    conversations.set(userId, []);
   }
 
-  return conversations.get(
-    userId
-  );
+  return conversations.get(userId);
 }
 
-function ajouterConversation(
-  userId,
-  role,
-  contenu
-) {
-  const conversation =
-    obtenirConversation(userId);
+function ajouterConversation(userId, role, contenu) {
+  const conversation = obtenirConversation(userId);
+
+  if (typeof contenu !== "string" || !contenu.trim()) {
+    return;
+  }
+
+  // Évite qu'un message énorme encombre toute la mémoire.
+  const contenuNettoye = contenu.trim().slice(0, 6000);
 
   conversation.push({
     role,
-    contenu
+    contenu: contenuNettoye,
+    date: Date.now()
   });
 
-  while (
-    conversation.length >
-    MAX_MEMORY * 2
-  ) {
+  // MAX_MEMORY représente le nombre de paires question/réponse.
+  while (conversation.length > MAX_MEMORY * 2) {
     conversation.shift();
   }
 }
 
-function construireHistorique(
-  userId
-) {
-  const conversation =
-    obtenirConversation(userId);
+function construireHistorique(userId) {
+  const conversation = obtenirConversation(userId);
 
   if (!conversation.length) {
     return "";
   }
 
   return conversation
+    .slice(-(MAX_MEMORY * 2))
     .map(message => {
       const nom =
         message.role === "user"
