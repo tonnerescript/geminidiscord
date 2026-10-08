@@ -328,6 +328,140 @@ function obtenirLangue(langue) {
 // DETECTION TRADUCTION
 // ======================================================
 
+
+function corrigerNomLangue(nom) {
+  if (!nom) return nom;
+
+  const brut = String(nom)
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+
+  const alias = {
+    "fr": "français",
+    "fra": "français",
+    "francais": "français",
+    "francai": "français",
+    "franc": "français",
+    "frnce": "français",
+    "france": "français",
+
+    "en": "anglais",
+    "eng": "anglais",
+    "anglais": "anglais",
+    "anglai": "anglais",
+    "anglait": "anglais",
+    "englais": "anglais",
+
+    "es": "espagnol",
+    "esp": "espagnol",
+    "espagnol": "espagnol",
+    "espagn": "espagnol",
+    "espagnole": "espagnol",
+
+    "de": "allemand",
+    "all": "allemand",
+    "allemand": "allemand",
+    "allemend": "allemand",
+
+    "it": "italien",
+    "italien": "italien",
+    "italienn": "italien",
+
+    "pt": "portugais",
+    "portugais": "portugais",
+    "portugai": "portugais",
+    "portugal": "portugais",
+
+    "nl": "néerlandais",
+    "neerlandais": "néerlandais",
+    "neerlandai": "néerlandais",
+
+    "ru": "russe",
+    "russe": "russe",
+
+    "uk": "ukrainien",
+    "ukrainien": "ukrainien",
+
+    "ar": "arabe",
+    "arabe": "arabe",
+
+    "ja": "japonais",
+    "japonais": "japonais",
+
+    "zh": "chinois",
+    "chinois": "chinois",
+
+    "ko": "coréen",
+    "coreen": "coréen",
+    "coréen": "coréen",
+
+    "hi": "hindi",
+    "hindi": "hindi",
+
+    "tr": "turc",
+    "turc": "turc"
+  };
+
+  if (alias[brut]) {
+    return alias[brut];
+  }
+
+  const langues = Object.keys(LANGUES || {});
+
+  function distance(a, b) {
+    const dp = Array.from(
+      { length: a.length + 1 },
+      () => Array(b.length + 1).fill(0)
+    );
+
+    for (let i = 0; i <= a.length; i++) dp[i][0] = i;
+    for (let j = 0; j <= b.length; j++) dp[0][j] = j;
+
+    for (let i = 1; i <= a.length; i++) {
+      for (let j = 1; j <= b.length; j++) {
+        dp[i][j] =
+          a[i - 1] === b[j - 1]
+            ? dp[i - 1][j - 1]
+            : 1 + Math.min(
+                dp[i - 1][j],
+                dp[i][j - 1],
+                dp[i - 1][j - 1]
+              );
+      }
+    }
+
+    return dp[a.length][b.length];
+  }
+
+  let meilleur = null;
+  let meilleureDistance = Infinity;
+
+  for (const langue of langues) {
+    const normalisee = langue
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+
+    const d = distance(brut, normalisee);
+
+    if (d < meilleureDistance) {
+      meilleureDistance = d;
+      meilleur = langue;
+    }
+  }
+
+  if (
+    meilleur &&
+    meilleureDistance <= Math.max(2, Math.floor(brut.length * 0.35))
+  ) {
+    return meilleur;
+  }
+
+  return nom;
+}
+
 function analyserTraduction(texte) {
   if (!texte) {
     return null;
@@ -2357,6 +2491,21 @@ async function enregistrerCommandes() {
       ),
 
     new SlashCommandBuilder()
+      .setName("corriger")
+      .setDescription(
+        "Corriger l'orthographe et la grammaire"
+      )
+      .addStringOption(
+        option =>
+          option
+            .setName("texte")
+            .setDescription(
+              "Texte à corriger"
+            )
+            .setRequired(true)
+      ),
+
+    new SlashCommandBuilder()
       .setName("resetia")
       .setDescription(
         "Réinitialiser ta mémoire avec Myai"
@@ -2560,6 +2709,83 @@ client.on(
     // ==================================================
     // /ASK
     // ==================================================
+
+    if (
+      interaction.commandName ===
+      "corriger"
+    ) {
+
+      if (
+        !interaction.member?.roles?.cache?.some(
+          role =>
+            role.name ===
+            "Supporter ━ No Contact Me"
+        )
+      ) {
+        await interaction.reply({
+          content:
+            "🔒 Tu n'as pas le rôle requis pour utiliser Myai.",
+          flags:
+            MessageFlags.Ephemeral
+        });
+
+        return;
+      }
+
+      const texte =
+        interaction.options.getString(
+          "texte"
+        );
+
+      await interaction.deferReply();
+
+      try {
+        const prompt = `
+Corrige l'orthographe, la grammaire,
+la conjugaison et la ponctuation.
+
+Garde exactement le sens du texte.
+Ne donne aucune explication.
+Retourne uniquement le texte corrigé.
+
+Texte :
+${texte}
+`;
+
+        const resultat =
+          await appelerGeminiRapide(
+            prompt,
+            {
+              estLong:
+                texte.length > 1200,
+              question: texte,
+              userId:
+                interaction.user.id
+            }
+          );
+
+        await interaction.editReply({
+          embeds: [
+            creerEmbedMyai(
+              resultat.texte || resultat,
+              resultat.modele
+            )
+          ]
+        });
+
+      } catch (error) {
+        console.error(
+          "❌ Erreur /corriger :",
+          error
+        );
+
+        await interaction.editReply(
+          "❌ Impossible de corriger ce texte pour le moment."
+        );
+      }
+
+      return;
+    }
 
     if (
       interaction.commandName ===
