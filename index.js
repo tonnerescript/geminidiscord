@@ -2719,6 +2719,90 @@ client.once(
 // INTERACTIONS
 // ======================================================
 
+client.on("interactionCreate", async interaction => {
+  if (
+    interaction.isChannelSelectMenu() &&
+    interaction.customId === "panel_choisir_salon_langue"
+  ) {
+    const autorise = interaction.member?.roles?.cache?.some(
+      role => role.name === "Supporter ━ No Contact Me"
+    );
+
+    if (!autorise) {
+      await interaction.reply({
+        content: "🔒 Tu n'as pas le rôle requis pour utiliser Myai.",
+        flags: MessageFlags.Ephemeral
+      });
+      return;
+    }
+
+    const salonId = interaction.values[0];
+
+    const langues = new ActionRowBuilder().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId("panel_langue_salon_" + salonId)
+        .setPlaceholder("Choisis la langue de traduction")
+        .addOptions(
+          { label: "Français", value: "fr" },
+          { label: "Anglais", value: "anglais" },
+          { label: "Espagnol", value: "espagnol" },
+          { label: "Allemand", value: "allemand" },
+          { label: "Italien", value: "italien" },
+          { label: "Portugais", value: "portugais" },
+          { label: "Néerlandais", value: "néerlandais" },
+          { label: "Polonais", value: "polonais" },
+          { label: "Turc", value: "turc" },
+          { label: "Russe", value: "russe" }
+        )
+    );
+
+    await interaction.update({
+      content: "🗣️ Choisis la langue pour <#" + salonId + ">.",
+      components: [langues]
+    });
+    return;
+  }
+
+  if (
+    interaction.isStringSelectMenu() &&
+    interaction.customId.startsWith("panel_langue_salon_")
+  ) {
+    const autorise = interaction.member?.roles?.cache?.some(
+      role => role.name === "Supporter ━ No Contact Me"
+    );
+
+    if (!autorise) {
+      await interaction.reply({
+        content: "🔒 Tu n'as pas le rôle requis pour utiliser Myai.",
+        flags: MessageFlags.Ephemeral
+      });
+      return;
+    }
+
+    const salonId = interaction.customId.slice("panel_langue_salon_".length);
+    const langue = interaction.values[0];
+
+    config.traductionAuto.salons ??= {};
+    config.traductionAuto.salons[salonId] ??= {};
+    config.traductionAuto.salons[salonId].langue = langue;
+
+    config.traductionAuto.salonsIds ??= [];
+    if (!config.traductionAuto.salonsIds.includes(salonId)) {
+      config.traductionAuto.salonsIds.push(salonId);
+    }
+
+    config.traductionAuto.salonId = salonId;
+    sauvegarderConfig(config);
+
+    await interaction.update({
+      content: "✅ La traduction automatique de <#" + salonId +
+        "> est configurée en **" + langue + "**.",
+      components: []
+    });
+    return;
+  }
+});
+
 client.on(
   "interactionCreate",
   async interaction => {
@@ -2802,6 +2886,7 @@ client.on(
         interaction.customId === "panel_mode_precis" ||
         interaction.customId === "panel_aide" ||
         interaction.customId === "panel_traduction_auto" ||
+        interaction.customId === "panel_config_langue_salon" ||
         interaction.customId === "panel_toggle_traduction_auto"
       ) {
         const autorise =
@@ -2846,6 +2931,24 @@ client.on(
               "🌍 **Traduction automatique**\n" +
               "Choisis le salon où les messages devront être traduits.\n" +
               "Salon actuel : " + (salonActuel ? `<#${salonActuel}>` : "Aucun"),
+            components: [selecteur],
+            flags: MessageFlags.Ephemeral
+          });
+          return;
+        }
+
+        if (interaction.customId === "panel_config_langue_salon") {
+          const selecteur = new ActionRowBuilder().addComponents(
+            new ChannelSelectMenuBuilder()
+              .setCustomId("panel_choisir_salon_langue")
+              .setPlaceholder("Choisis le salon à configurer")
+              .setChannelTypes(ChannelType.GuildText)
+              .setMinValues(1)
+              .setMaxValues(1)
+          );
+
+          await interaction.reply({
+            content: "🗣️ **Langue par salon**\\nChoisis le salon dont tu veux régler la langue.",
             components: [selecteur],
             flags: MessageFlags.Ephemeral
           });
@@ -3647,6 +3750,10 @@ ${texte}
               .setLabel("🌍 Ajouter des salons")
               .setStyle(ButtonStyle.Secondary),
             new ButtonBuilder()
+              .setCustomId("panel_config_langue_salon")
+              .setLabel("🗣️ Langue par salon")
+              .setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder()
               .setCustomId("panel_toggle_traduction_auto")
               .setLabel(config.traductionAuto.actif === false ? "▶️ Activer" : "⏸️ Désactiver")
               .setStyle(config.traductionAuto.actif === false ? ButtonStyle.Success : ButtonStyle.Danger)
@@ -3978,12 +4085,18 @@ ${texte}`,
       }
 
       try {
-        const langueAuto =
-          obtenirLangue(config.traductionAuto.langue) ||
+        const reglageSalon = config.traductionAuto.salons?.[message.channelId] || {};
+
+        const langueChoisie =
+          reglageSalon.langue ||
           config.traductionAuto.langue ||
           "fr";
 
-        const tonAuto = config.traductionAuto.ton || "naturel";
+        const langueAuto =
+          obtenirLangue(langueChoisie) ||
+          langueChoisie;
+
+        const tonAuto = reglageSalon.ton || config.traductionAuto.ton || "naturel";
 
         const consignesAuto = {
           naturel: "Utilise un ton naturel et fluide.",

@@ -7,6 +7,7 @@ const defaut = {
   traductionAuto: {
     salonId: null,
     salonsIds: [],
+    salons: {},
     actif: true,
     langue: "fr",
     ton: "naturel"
