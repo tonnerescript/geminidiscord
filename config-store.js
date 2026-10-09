@@ -12,37 +12,46 @@ const defaut = {
     langue: "fr",
     ton: "naturel"
   },
-  preferences: {}
+  preferences: {},
+  serveurs: {}
 };
+
+function fusionnerTraduction(source = {}) {
+  const traduction = {
+    ...structuredClone(defaut.traductionAuto),
+    ...(source || {})
+  };
+
+  if (!Array.isArray(traduction.salonsIds)) {
+    traduction.salonsIds = traduction.salonId
+      ? [traduction.salonId]
+      : [];
+  }
+
+  if (!traduction.salonId && traduction.salonsIds.length) {
+    traduction.salonId = traduction.salonsIds[0];
+  }
+
+  traduction.salons = { ...(traduction.salons || {}) };
+  return traduction;
+}
 
 function chargerConfig() {
   try {
     if (!fs.existsSync(fichier)) {
-      sauvegarderConfig(structuredClone(defaut));
-      return structuredClone(defaut);
+      const nouvelle = structuredClone(defaut);
+      sauvegarderConfig(nouvelle);
+      return nouvelle;
     }
 
     const contenu = JSON.parse(fs.readFileSync(fichier, "utf8"));
-    const traduction = {
-      ...defaut.traductionAuto,
-      ...(contenu.traductionAuto || {})
-    };
-
-    if (!Array.isArray(traduction.salonsIds)) {
-      traduction.salonsIds = traduction.salonId
-        ? [traduction.salonId]
-        : [];
-    }
-
-    if (!traduction.salonId && traduction.salonsIds.length) {
-      traduction.salonId = traduction.salonsIds[0];
-    }
 
     return {
-      ...defaut,
+      ...structuredClone(defaut),
       ...contenu,
-      traductionAuto: traduction,
-      preferences: { ...(contenu.preferences || {}) }
+      traductionAuto: fusionnerTraduction(contenu.traductionAuto),
+      preferences: { ...(contenu.preferences || {}) },
+      serveurs: { ...(contenu.serveurs || {}) }
     };
   } catch (erreur) {
     console.error("Erreur de lecture de config.json :", erreur.message);
@@ -58,7 +67,37 @@ function sauvegarderConfig(config) {
 
 const config = chargerConfig();
 
+function obtenirConfigServeur(guildId) {
+  if (!guildId) {
+    throw new Error("Impossible de charger la configuration sans identifiant de serveur.");
+  }
+
+  config.serveurs ??= {};
+
+  if (!config.serveurs[guildId]) {
+    // Le premier serveur conserve les anciens réglages globaux.
+    // Les serveurs suivants reçoivent des réglages indépendants par défaut.
+    const premierServeur = Object.keys(config.serveurs).length === 0;
+    const source = premierServeur
+      ? config.traductionAuto
+      : defaut.traductionAuto;
+
+    config.serveurs[guildId] = {
+      traductionAuto: fusionnerTraduction(source)
+    };
+
+    sauvegarderConfig(config);
+  } else {
+    config.serveurs[guildId].traductionAuto = fusionnerTraduction(
+      config.serveurs[guildId].traductionAuto
+    );
+  }
+
+  return config.serveurs[guildId];
+}
+
 module.exports = {
   config,
-  sauvegarderConfig
+  sauvegarderConfig,
+  obtenirConfigServeur
 };

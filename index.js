@@ -3,7 +3,8 @@ require("dotenv").config();
 
 const {
   config,
-  sauvegarderConfig
+  sauvegarderConfig,
+  obtenirConfigServeur
 } = require("./config-store");
 
 const {
@@ -338,7 +339,75 @@ const LANGUES = {
 
   turc: "turc",
   turkish: "turc",
-  tr: "turc"
+  tr: "turc",
+
+  grec: "grec",
+  greek: "grec",
+  el: "grec",
+
+  suédois: "suédois",
+  suedois: "suédois",
+  swedish: "suédois",
+  sv: "suédois",
+
+  danois: "danois",
+  danish: "danois",
+  da: "danois",
+
+  norvégien: "norvégien",
+  norvegien: "norvégien",
+  norwegian: "norvégien",
+  no: "norvégien",
+
+  finnois: "finnois",
+  finnish: "finnois",
+  fi: "finnois",
+
+  tchèque: "tchèque",
+  tcheque: "tchèque",
+  czech: "tchèque",
+  cs: "tchèque",
+
+  hongrois: "hongrois",
+  hungarian: "hongrois",
+  hu: "hongrois",
+
+  indonésien: "indonésien",
+  indonesien: "indonésien",
+  indonesian: "indonésien",
+  id: "indonésien",
+
+  thaï: "thaï",
+  thai: "thaï",
+  th: "thaï",
+
+  vietnamien: "vietnamien",
+  vietnamese: "vietnamien",
+  vi: "vietnamien",
+
+  ukrainien: "ukrainien",
+  ukrainian: "ukrainien",
+  uk: "ukrainien",
+
+  hindi: "hindi",
+  hi: "hindi",
+
+  hébreu: "hébreu",
+  hebreu: "hébreu",
+  hebrew: "hébreu",
+  he: "hébreu",
+
+  roumain: "roumain",
+  romanian: "roumain",
+  ro: "roumain",
+
+  bulgare: "bulgare",
+  bulgarian: "bulgare",
+  bg: "bulgare",
+
+  croate: "croate",
+  croatian: "croate",
+  hr: "croate"
 };
 
 function obtenirLangue(langue) {
@@ -2724,6 +2793,7 @@ client.on("interactionCreate", async interaction => {
     interaction.isChannelSelectMenu() &&
     interaction.customId === "panel_choisir_salon_langue"
   ) {
+    const configServeur = obtenirConfigServeur(interaction.guildId);
     const autorise = interaction.member?.roles?.cache?.some(
       role => role.name === "Supporter ━ No Contact Me"
     );
@@ -2752,7 +2822,27 @@ client.on("interactionCreate", async interaction => {
           { label: "Néerlandais", value: "néerlandais" },
           { label: "Polonais", value: "polonais" },
           { label: "Turc", value: "turc" },
-          { label: "Russe", value: "russe" }
+          { label: "Russe", value: "russe" },
+          { label: "🇸🇦 Arabe", value: "arabe" },
+          { label: "🇨🇳 Chinois", value: "chinois" },
+          { label: "🇯🇵 Japonais", value: "japonais" },
+          { label: "🇰🇷 Coréen", value: "coréen" },
+          { label: "🇬🇷 Grec", value: "grec" },
+          { label: "🇸🇪 Suédois", value: "suédois" },
+          { label: "🇩🇰 Danois", value: "danois" },
+          { label: "🇳🇴 Norvégien", value: "norvégien" },
+          { label: "🇫🇮 Finnois", value: "finnois" },
+          { label: "🇨🇿 Tchèque", value: "tchèque" },
+          { label: "🇭🇺 Hongrois", value: "hongrois" },
+          { label: "🇮🇩 Indonésien", value: "indonésien" },
+          { label: "🇹🇭 Thaï", value: "thaï" },
+          { label: "🇻🇳 Vietnamien", value: "vietnamien" },
+          { label: "🇺🇦 Ukrainien", value: "ukrainien" },
+          { label: "🇮🇳 Hindi", value: "hindi" },
+          { label: "🇮🇱 Hébreu", value: "hébreu" },
+          { label: "🇷🇴 Roumain", value: "roumain" },
+          { label: "🇧🇬 Bulgare", value: "bulgare" },
+          { label: "🇭🇷 Croate", value: "croate" }
         )
     );
 
@@ -2767,6 +2857,7 @@ client.on("interactionCreate", async interaction => {
     interaction.isStringSelectMenu() &&
     interaction.customId.startsWith("panel_langue_salon_")
   ) {
+    const configServeur = obtenirConfigServeur(interaction.guildId);
     const autorise = interaction.member?.roles?.cache?.some(
       role => role.name === "Supporter ━ No Contact Me"
     );
@@ -2782,16 +2873,16 @@ client.on("interactionCreate", async interaction => {
     const salonId = interaction.customId.slice("panel_langue_salon_".length);
     const langue = interaction.values[0];
 
-    config.traductionAuto.salons ??= {};
-    config.traductionAuto.salons[salonId] ??= {};
-    config.traductionAuto.salons[salonId].langue = langue;
+    configServeur.traductionAuto.salons ??= {};
+    configServeur.traductionAuto.salons[salonId] ??= {};
+    configServeur.traductionAuto.salons[salonId].langue = langue;
 
-    config.traductionAuto.salonsIds ??= [];
-    if (!config.traductionAuto.salonsIds.includes(salonId)) {
-      config.traductionAuto.salonsIds.push(salonId);
+    configServeur.traductionAuto.salonsIds ??= [];
+    if (!configServeur.traductionAuto.salonsIds.includes(salonId)) {
+      configServeur.traductionAuto.salonsIds.push(salonId);
     }
 
-    config.traductionAuto.salonId = salonId;
+    configServeur.traductionAuto.salonId = salonId;
     sauvegarderConfig(config);
 
     await interaction.update({
@@ -2810,6 +2901,7 @@ client.on(
       interaction.isStringSelectMenu() &&
       ["panel_langue_auto", "panel_ton_auto"].includes(interaction.customId)
     ) {
+      const configServeur = obtenirConfigServeur(interaction.guildId);
       const autorise =
         interaction.member?.roles?.cache?.some(
           role => role.name === "Supporter ━ No Contact Me"
@@ -2824,9 +2916,9 @@ client.on(
       }
 
       if (interaction.customId === "panel_langue_auto") {
-        config.traductionAuto.langue = interaction.values[0];
+        configServeur.traductionAuto.langue = interaction.values[0];
       } else {
-        config.traductionAuto.ton = interaction.values[0];
+        configServeur.traductionAuto.ton = interaction.values[0];
       }
 
       sauvegarderConfig(config);
@@ -2845,6 +2937,7 @@ client.on(
       interaction.isChannelSelectMenu() &&
       interaction.customId === "panel_select_traduction_auto"
     ) {
+      const configServeur = obtenirConfigServeur(interaction.guildId);
       const autorise =
         interaction.member?.roles?.cache?.some(
           role => role.name === "Supporter ━ No Contact Me"
@@ -2858,8 +2951,8 @@ client.on(
         return;
       }
 
-      config.traductionAuto.salonsIds = [...interaction.values];
-      config.traductionAuto.salonId = interaction.values[0] || null;
+      configServeur.traductionAuto.salonsIds = [...interaction.values];
+      configServeur.traductionAuto.salonId = interaction.values[0] || null;
       sauvegarderConfig(config);
 
       await interaction.update({
@@ -2889,6 +2982,8 @@ client.on(
         interaction.customId === "panel_config_langue_salon" ||
         interaction.customId === "panel_toggle_traduction_auto"
       ) {
+        const configServeur = obtenirConfigServeur(interaction.guildId);
+
         const autorise =
           interaction.member?.roles?.cache?.some(
             role =>
@@ -2915,7 +3010,7 @@ client.on(
         }
 
         if (interaction.customId === "panel_traduction_auto") {
-          const salonActuel = config.traductionAuto.salonId;
+          const salonActuel = configServeur.traductionAuto.salonId;
 
           const selecteur = new ActionRowBuilder().addComponents(
             new ChannelSelectMenuBuilder()
@@ -2956,13 +3051,13 @@ client.on(
         }
 
         if (interaction.customId === "panel_toggle_traduction_auto") {
-          config.traductionAuto.actif =
-            config.traductionAuto.actif === false;
+          configServeur.traductionAuto.actif =
+            configServeur.traductionAuto.actif === false;
 
           sauvegarderConfig(config);
 
           await interaction.reply({
-            content: config.traductionAuto.actif
+            content: configServeur.traductionAuto.actif
               ? "✅ Traduction automatique activée."
               : "⏸️ Traduction automatique désactivée.",
             flags: MessageFlags.Ephemeral
@@ -3685,6 +3780,7 @@ ${texte}
         return;
       }
 
+      const configServeur = obtenirConfigServeur(interaction.guildId);
       const modeActuel =
         obtenirModeUtilisateur(interaction.user.id);
 
@@ -3712,13 +3808,13 @@ ${texte}
             name: "🌍 Traduction automatique",
             value: (
               "Salons : " +
-              ((Array.isArray(config.traductionAuto.salonsIds)
-                ? config.traductionAuto.salonsIds
-                : (config.traductionAuto.salonId ? [config.traductionAuto.salonId] : [])
+              ((Array.isArray(configServeur.traductionAuto.salonsIds)
+                ? configServeur.traductionAuto.salonsIds
+                : (configServeur.traductionAuto.salonId ? [configServeur.traductionAuto.salonId] : [])
               ).map(id => `<#${id}>`).join(", ") || "Aucun") + "\n" +
-              "État : " + (config.traductionAuto.actif === false ? "Désactivée" : "Activée") + "\n" +
-              "Langue : " + config.traductionAuto.langue + "\n" +
-              "Style : " + config.traductionAuto.ton
+              "État : " + (configServeur.traductionAuto.actif === false ? "Désactivée" : "Activée") + "\n" +
+              "Langue : " + configServeur.traductionAuto.langue + "\n" +
+              "Style : " + configServeur.traductionAuto.ton
             ),
             inline: false
           }
@@ -3755,24 +3851,44 @@ ${texte}
               .setStyle(ButtonStyle.Secondary),
             new ButtonBuilder()
               .setCustomId("panel_toggle_traduction_auto")
-              .setLabel(config.traductionAuto.actif === false ? "▶️ Activer" : "⏸️ Désactiver")
-              .setStyle(config.traductionAuto.actif === false ? ButtonStyle.Success : ButtonStyle.Danger)
+              .setLabel(configServeur.traductionAuto.actif === false ? "▶️ Activer" : "⏸️ Désactiver")
+              .setStyle(configServeur.traductionAuto.actif === false ? ButtonStyle.Success : ButtonStyle.Danger)
           ),
           new ActionRowBuilder().addComponents(
             new StringSelectMenuBuilder()
               .setCustomId("panel_langue_auto")
               .setPlaceholder("🌐 Langue de destination")
               .addOptions(
-                { label: "Français", value: "fr", default: config.traductionAuto.langue === "fr" },
-                { label: "Anglais", value: "anglais", default: config.traductionAuto.langue === "anglais" },
-                { label: "Espagnol", value: "espagnol", default: config.traductionAuto.langue === "espagnol" },
-                { label: "Allemand", value: "allemand", default: config.traductionAuto.langue === "allemand" },
-                { label: "Italien", value: "italien", default: config.traductionAuto.langue === "italien" },
-                { label: "Portugais", value: "portugais", default: config.traductionAuto.langue === "portugais" },
-                { label: "Néerlandais", value: "néerlandais", default: config.traductionAuto.langue === "néerlandais" },
-                { label: "Polonais", value: "polonais", default: config.traductionAuto.langue === "polonais" },
-                { label: "Turc", value: "turc", default: config.traductionAuto.langue === "turc" },
-                { label: "Russe", value: "russe", default: config.traductionAuto.langue === "russe" }
+                { label: "Français", value: "fr", default: configServeur.traductionAuto.langue === "fr" },
+                { label: "Anglais", value: "anglais", default: configServeur.traductionAuto.langue === "anglais" },
+                { label: "Espagnol", value: "espagnol", default: configServeur.traductionAuto.langue === "espagnol" },
+                { label: "Allemand", value: "allemand", default: configServeur.traductionAuto.langue === "allemand" },
+                { label: "Italien", value: "italien", default: configServeur.traductionAuto.langue === "italien" },
+                { label: "Portugais", value: "portugais", default: configServeur.traductionAuto.langue === "portugais" },
+                { label: "Néerlandais", value: "néerlandais", default: configServeur.traductionAuto.langue === "néerlandais" },
+                { label: "Polonais", value: "polonais", default: configServeur.traductionAuto.langue === "polonais" },
+                { label: "Turc", value: "turc", default: configServeur.traductionAuto.langue === "turc" },
+                { label: "Russe", value: "russe", default: configServeur.traductionAuto.langue === "russe" },
+                { label: "🇸🇦 Arabe", value: "arabe", default: configServeur.traductionAuto.langue === "arabe" },
+                { label: "🇨🇳 Chinois", value: "chinois", default: configServeur.traductionAuto.langue === "chinois" },
+                { label: "🇯🇵 Japonais", value: "japonais", default: configServeur.traductionAuto.langue === "japonais" },
+                { label: "🇰🇷 Coréen", value: "coréen", default: configServeur.traductionAuto.langue === "coréen" },
+                { label: "🇬🇷 Grec", value: "grec", default: configServeur.traductionAuto.langue === "grec" },
+                { label: "🇸🇪 Suédois", value: "suédois", default: configServeur.traductionAuto.langue === "suédois" },
+                { label: "🇩🇰 Danois", value: "danois", default: configServeur.traductionAuto.langue === "danois" },
+                { label: "🇳🇴 Norvégien", value: "norvégien", default: configServeur.traductionAuto.langue === "norvégien" },
+                { label: "🇫🇮 Finnois", value: "finnois", default: configServeur.traductionAuto.langue === "finnois" },
+                { label: "🇨🇿 Tchèque", value: "tchèque", default: configServeur.traductionAuto.langue === "tchèque" },
+                { label: "🇭🇺 Hongrois", value: "hongrois", default: configServeur.traductionAuto.langue === "hongrois" },
+                { label: "🇮🇩 Indonésien", value: "indonésien", default: configServeur.traductionAuto.langue === "indonésien" },
+                { label: "🇹🇭 Thaï", value: "thaï", default: configServeur.traductionAuto.langue === "thaï" },
+                { label: "🇻🇳 Vietnamien", value: "vietnamien", default: configServeur.traductionAuto.langue === "vietnamien" },
+                { label: "🇺🇦 Ukrainien", value: "ukrainien", default: configServeur.traductionAuto.langue === "ukrainien" },
+                { label: "🇮🇳 Hindi", value: "hindi", default: configServeur.traductionAuto.langue === "hindi" },
+                { label: "🇮🇱 Hébreu", value: "hébreu", default: configServeur.traductionAuto.langue === "hébreu" },
+                { label: "🇷🇴 Roumain", value: "roumain", default: configServeur.traductionAuto.langue === "roumain" },
+                { label: "🇧🇬 Bulgare", value: "bulgare", default: configServeur.traductionAuto.langue === "bulgare" },
+                { label: "🇭🇷 Croate", value: "croate", default: configServeur.traductionAuto.langue === "croate" }
               )
           ),
           new ActionRowBuilder().addComponents(
@@ -3780,10 +3896,10 @@ ${texte}
               .setCustomId("panel_ton_auto")
               .setPlaceholder("🎨 Style de traduction")
               .addOptions(
-                { label: "Naturel", value: "naturel", default: config.traductionAuto.ton === "naturel" },
-                { label: "Professionnel", value: "professionnel", default: config.traductionAuto.ton === "professionnel" },
-                { label: "Familier", value: "familier", default: config.traductionAuto.ton === "familier" },
-                { label: "Style Discord", value: "discord", default: config.traductionAuto.ton === "discord" }
+                { label: "Naturel", value: "naturel", default: configServeur.traductionAuto.ton === "naturel" },
+                { label: "Professionnel", value: "professionnel", default: configServeur.traductionAuto.ton === "professionnel" },
+                { label: "Familier", value: "familier", default: configServeur.traductionAuto.ton === "familier" },
+                { label: "Style Discord", value: "discord", default: configServeur.traductionAuto.ton === "discord" }
               )
           )
         ],
@@ -4067,14 +4183,15 @@ ${texte}`,
     }
 
     // TRADUCTION AUTOMATIQUE MULTI-SALONS
-    const salonsAuto = Array.isArray(config.traductionAuto.salonsIds)
-      ? config.traductionAuto.salonsIds
-      : (config.traductionAuto.salonId
-          ? [config.traductionAuto.salonId]
+    const configServeur = obtenirConfigServeur(message.guildId);
+    const salonsAuto = Array.isArray(configServeur.traductionAuto.salonsIds)
+      ? configServeur.traductionAuto.salonsIds
+      : (configServeur.traductionAuto.salonId
+          ? [configServeur.traductionAuto.salonId]
           : []);
 
     if (
-      config.traductionAuto.actif !== false &&
+      configServeur.traductionAuto.actif !== false &&
       salonsAuto.includes(message.channelId)
     ) {
       const texteAuto = message.content?.trim();
@@ -4085,18 +4202,18 @@ ${texte}`,
       }
 
       try {
-        const reglageSalon = config.traductionAuto.salons?.[message.channelId] || {};
+        const reglageSalon = configServeur.traductionAuto.salons?.[message.channelId] || {};
 
         const langueChoisie =
           reglageSalon.langue ||
-          config.traductionAuto.langue ||
+          configServeur.traductionAuto.langue ||
           "fr";
 
         const langueAuto =
           obtenirLangue(langueChoisie) ||
           langueChoisie;
 
-        const tonAuto = reglageSalon.ton || config.traductionAuto.ton || "naturel";
+        const tonAuto = reglageSalon.ton || configServeur.traductionAuto.ton || "naturel";
 
         const consignesAuto = {
           naturel: "Utilise un ton naturel et fluide.",
