@@ -2,6 +2,11 @@ const archiver = require("archiver");
 require("dotenv").config();
 
 const {
+  config,
+  sauvegarderConfig
+} = require("./config-store");
+
+const {
   EmbedBuilder,
   AttachmentBuilder,
   Client,
@@ -10,6 +15,9 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ChannelSelectMenuBuilder,
+  StringSelectMenuBuilder,
+  ChannelType,
   PermissionsBitField,
   MessageFlags,
   REST,
@@ -2519,6 +2527,19 @@ async function enregistrerCommandes() {
               "Texte à traduire"
             )
             .setRequired(true)
+      )
+      .addStringOption(
+        option =>
+          option
+            .setName("ton")
+            .setDescription("Style de la traduction")
+            .setRequired(false)
+            .addChoices(
+              { name: "🌿 Naturel", value: "naturel" },
+              { name: "💼 Professionnel", value: "professionnel" },
+              { name: "😎 Familier", value: "familier" },
+              { name: "🎮 Style Discord", value: "discord" }
+            )
       ),
 
     new SlashCommandBuilder()
@@ -2701,6 +2722,69 @@ client.once(
 client.on(
   "interactionCreate",
   async interaction => {
+    if (
+      interaction.isStringSelectMenu() &&
+      ["panel_langue_auto", "panel_ton_auto"].includes(interaction.customId)
+    ) {
+      const autorise =
+        interaction.member?.roles?.cache?.some(
+          role => role.name === "Supporter ━ No Contact Me"
+        );
+
+      if (!autorise) {
+        await interaction.reply({
+          content: "🔒 Tu n'as pas le rôle requis pour utiliser Myai.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      if (interaction.customId === "panel_langue_auto") {
+        config.traductionAuto.langue = interaction.values[0];
+      } else {
+        config.traductionAuto.ton = interaction.values[0];
+      }
+
+      sauvegarderConfig(config);
+
+      await interaction.reply({
+        content:
+          interaction.customId === "panel_langue_auto"
+            ? `✅ Langue automatique enregistrée : **${interaction.values[0]}**`
+            : `✅ Style automatique enregistré : **${interaction.values[0]}**`,
+        flags: MessageFlags.Ephemeral
+      });
+      return;
+    }
+
+    if (
+      interaction.isChannelSelectMenu() &&
+      interaction.customId === "panel_select_traduction_auto"
+    ) {
+      const autorise =
+        interaction.member?.roles?.cache?.some(
+          role => role.name === "Supporter ━ No Contact Me"
+        );
+
+      if (!autorise) {
+        await interaction.reply({
+          content: "🔒 Tu n'as pas le rôle requis pour utiliser Myai.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      config.traductionAuto.salonId = interaction.values[0];
+      sauvegarderConfig(config);
+
+      await interaction.update({
+        content: `✅ Salon enregistré : <#${interaction.values[0]}>`,
+        components: [],
+        embeds: []
+      });
+      return;
+    }
+
 
     // ==================================================
     // BOUTON COPIER
@@ -2714,7 +2798,9 @@ client.on(
       if (
         interaction.customId === "panel_mode_rapide" ||
         interaction.customId === "panel_mode_precis" ||
-        interaction.customId === "panel_aide"
+        interaction.customId === "panel_aide" ||
+        interaction.customId === "panel_traduction_auto" ||
+        interaction.customId === "panel_toggle_traduction_auto"
       ) {
         const autorise =
           interaction.member?.roles?.cache?.some(
@@ -2736,6 +2822,44 @@ client.on(
               "⚡ **Rapide** : réponses courtes et directes.\n" +
               "🧠 **Précis** : réponses plus détaillées.\n" +
               "Utilise aussi `/ask` pour poser une question et `/mode` pour choisir ton mode.",
+            flags: MessageFlags.Ephemeral
+          });
+          return;
+        }
+
+        if (interaction.customId === "panel_traduction_auto") {
+          const salonActuel = config.traductionAuto.salonId;
+
+          const selecteur = new ActionRowBuilder().addComponents(
+            new ChannelSelectMenuBuilder()
+              .setCustomId("panel_select_traduction_auto")
+              .setPlaceholder("Choisis le salon de traduction")
+              .setChannelTypes(ChannelType.GuildText)
+              .setMinValues(1)
+              .setMaxValues(1)
+          );
+
+          await interaction.reply({
+            content:
+              "🌍 **Traduction automatique**\n" +
+              "Choisis le salon où les messages devront être traduits.\n" +
+              "Salon actuel : " + (salonActuel ? `<#${salonActuel}>` : "Aucun"),
+            components: [selecteur],
+            flags: MessageFlags.Ephemeral
+          });
+          return;
+        }
+
+        if (interaction.customId === "panel_toggle_traduction_auto") {
+          config.traductionAuto.actif =
+            config.traductionAuto.actif === false;
+
+          sauvegarderConfig(config);
+
+          await interaction.reply({
+            content: config.traductionAuto.actif
+              ? "✅ Traduction automatique activée."
+              : "⏸️ Traduction automatique désactivée.",
             flags: MessageFlags.Ephemeral
           });
           return;
@@ -3323,6 +3447,16 @@ ${texte}
           true
         );
 
+      const ton =
+        interaction.options.getString("ton") || "naturel";
+
+      const consignesTon = {
+        naturel: "Utilise un ton naturel et fluide, fidèle au texte original.",
+        professionnel: "Utilise un ton professionnel, poli et soigné.",
+        familier: "Utilise un ton familier et détendu, sans changer le sens.",
+        discord: "Utilise un ton convivial et spontané adapté à Discord, sans déformer le sens."
+      };
+
       const langueFinale =
         obtenirLangue(
           langue
@@ -3356,7 +3490,7 @@ RÈGLES :
 - Ne supprime aucune information.
 - Conserve les paragraphes.
 - Conserve le sens.
-- Conserve le ton.
+- Respecte ce style : ${consignesTon[ton] || consignesTon.naturel}
 
 TEXTE :
 
@@ -3468,6 +3602,18 @@ ${texte}
             name: "🛡️ Accès",
             value: "Supporter",
             inline: true
+          },
+          {
+            name: "🌍 Traduction automatique",
+            value: config.traductionAuto.salonId
+              ? (
+                  "Salon : <#" + config.traductionAuto.salonId + ">\n" +
+                  "État : " + (config.traductionAuto.actif === false ? "Désactivée" : "Activée") + "\n" +
+                  "Langue : " + config.traductionAuto.langue + "\n" +
+                  "Style : " + config.traductionAuto.ton
+                )
+              : "Aucun salon sélectionné",
+            inline: false
           }
         )
         .setFooter({
@@ -3491,7 +3637,43 @@ ${texte}
             new ButtonBuilder()
               .setCustomId("panel_aide")
               .setLabel("❓ Aide")
-              .setStyle(ButtonStyle.Success)
+              .setStyle(ButtonStyle.Success),
+            new ButtonBuilder()
+              .setCustomId("panel_traduction_auto")
+              .setLabel("🌍 Choisir le salon")
+              .setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder()
+              .setCustomId("panel_toggle_traduction_auto")
+              .setLabel(config.traductionAuto.actif === false ? "▶️ Activer" : "⏸️ Désactiver")
+              .setStyle(config.traductionAuto.actif === false ? ButtonStyle.Success : ButtonStyle.Danger)
+          ),
+          new ActionRowBuilder().addComponents(
+            new StringSelectMenuBuilder()
+              .setCustomId("panel_langue_auto")
+              .setPlaceholder("🌐 Langue de destination")
+              .addOptions(
+                { label: "Français", value: "fr", default: config.traductionAuto.langue === "fr" },
+                { label: "Anglais", value: "anglais", default: config.traductionAuto.langue === "anglais" },
+                { label: "Espagnol", value: "espagnol", default: config.traductionAuto.langue === "espagnol" },
+                { label: "Allemand", value: "allemand", default: config.traductionAuto.langue === "allemand" },
+                { label: "Italien", value: "italien", default: config.traductionAuto.langue === "italien" },
+                { label: "Portugais", value: "portugais", default: config.traductionAuto.langue === "portugais" },
+                { label: "Néerlandais", value: "néerlandais", default: config.traductionAuto.langue === "néerlandais" },
+                { label: "Polonais", value: "polonais", default: config.traductionAuto.langue === "polonais" },
+                { label: "Turc", value: "turc", default: config.traductionAuto.langue === "turc" },
+                { label: "Russe", value: "russe", default: config.traductionAuto.langue === "russe" }
+              )
+          ),
+          new ActionRowBuilder().addComponents(
+            new StringSelectMenuBuilder()
+              .setCustomId("panel_ton_auto")
+              .setPlaceholder("🎨 Style de traduction")
+              .addOptions(
+                { label: "Naturel", value: "naturel", default: config.traductionAuto.ton === "naturel" },
+                { label: "Professionnel", value: "professionnel", default: config.traductionAuto.ton === "professionnel" },
+                { label: "Familier", value: "familier", default: config.traductionAuto.ton === "familier" },
+                { label: "Style Discord", value: "discord", default: config.traductionAuto.ton === "discord" }
+              )
           )
         ],
         flags: MessageFlags.Ephemeral
@@ -3770,6 +3952,65 @@ ${texte}`,
     }
 
     if (!message.guild) {
+      return;
+    }
+
+    // TRADUCTION AUTOMATIQUE DU SALON CONFIGURÉ
+    if (
+      config.traductionAuto.actif !== false &&
+      config.traductionAuto.salonId &&
+      message.channelId === config.traductionAuto.salonId
+    ) {
+      const texteAuto = message.content?.trim();
+
+      // Ignorer les messages vides et les commandes de bot
+      if (!texteAuto || texteAuto.startsWith("/")) {
+        return;
+      }
+
+      try {
+        const langueAuto =
+          obtenirLangue(config.traductionAuto.langue) ||
+          config.traductionAuto.langue ||
+          "fr";
+
+        const tonAuto = config.traductionAuto.ton || "naturel";
+
+        const consignesAuto = {
+          naturel: "Utilise un ton naturel et fluide.",
+          professionnel: "Utilise un ton professionnel et soigné.",
+          familier: "Utilise un ton familier et détendu.",
+          discord: "Utilise un ton convivial adapté à Discord."
+        };
+
+        const resultatAuto = await appelerGeminiRapide(
+          `Traduis le texte suivant en ${langueAuto}.
+Réponds uniquement avec la traduction, sans introduction.
+Conserve le sens, les noms propres et la mise en forme.
+Style : ${consignesAuto[tonAuto] || consignesAuto.naturel}
+
+Texte :
+${texteAuto}`,
+          {
+            estLong: texteAuto.length > 1200,
+            question: texteAuto,
+            userId: message.author.id
+          }
+        );
+
+        const traductionAuto = resultatAuto?.texte?.trim();
+
+        if (traductionAuto) {
+          const morceaux = traductionAuto.match(/[\s\S]{1,1900}/g) || [];
+
+          for (const morceau of morceaux) {
+            await message.channel.send(morceau);
+          }
+        }
+      } catch (error) {
+        console.error("Erreur de traduction automatique :", error.message);
+      }
+
       return;
     }
 
