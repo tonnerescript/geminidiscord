@@ -6,6 +6,7 @@ const fichier = path.join(__dirname, "config.json");
 const defaut = {
   traductionAuto: {
     salonId: null,
+    salonsIds: [],
     actif: true,
     langue: "fr",
     ton: "naturel"
@@ -16,22 +17,31 @@ const defaut = {
 function chargerConfig() {
   try {
     if (!fs.existsSync(fichier)) {
-      sauvegarderConfig(defaut);
+      sauvegarderConfig(structuredClone(defaut));
       return structuredClone(defaut);
     }
 
     const contenu = JSON.parse(fs.readFileSync(fichier, "utf8"));
+    const traduction = {
+      ...defaut.traductionAuto,
+      ...(contenu.traductionAuto || {})
+    };
+
+    if (!Array.isArray(traduction.salonsIds)) {
+      traduction.salonsIds = traduction.salonId
+        ? [traduction.salonId]
+        : [];
+    }
+
+    if (!traduction.salonId && traduction.salonsIds.length) {
+      traduction.salonId = traduction.salonsIds[0];
+    }
 
     return {
       ...defaut,
       ...contenu,
-      traductionAuto: {
-        ...defaut.traductionAuto,
-        ...(contenu.traductionAuto || {})
-      },
-      preferences: {
-        ...(contenu.preferences || {})
-      }
+      traductionAuto: traduction,
+      preferences: { ...(contenu.preferences || {}) }
     };
   } catch (erreur) {
     console.error("Erreur de lecture de config.json :", erreur.message);

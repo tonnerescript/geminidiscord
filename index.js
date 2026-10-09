@@ -2774,11 +2774,13 @@ client.on(
         return;
       }
 
-      config.traductionAuto.salonId = interaction.values[0];
+      config.traductionAuto.salonsIds = [...interaction.values];
+      config.traductionAuto.salonId = interaction.values[0] || null;
       sauvegarderConfig(config);
 
       await interaction.update({
-        content: `✅ Salon enregistré : <#${interaction.values[0]}>`,
+        content: "✅ Salons enregistrés : " +
+          interaction.values.map(id => `<#${id}>`).join(", "),
         components: [],
         embeds: []
       });
@@ -2833,10 +2835,10 @@ client.on(
           const selecteur = new ActionRowBuilder().addComponents(
             new ChannelSelectMenuBuilder()
               .setCustomId("panel_select_traduction_auto")
-              .setPlaceholder("Choisis le salon de traduction")
+              .setPlaceholder("Choisis un ou plusieurs salons")
               .setChannelTypes(ChannelType.GuildText)
               .setMinValues(1)
-              .setMaxValues(1)
+              .setMaxValues(25)
           );
 
           await interaction.reply({
@@ -3605,14 +3607,16 @@ ${texte}
           },
           {
             name: "🌍 Traduction automatique",
-            value: config.traductionAuto.salonId
-              ? (
-                  "Salon : <#" + config.traductionAuto.salonId + ">\n" +
-                  "État : " + (config.traductionAuto.actif === false ? "Désactivée" : "Activée") + "\n" +
-                  "Langue : " + config.traductionAuto.langue + "\n" +
-                  "Style : " + config.traductionAuto.ton
-                )
-              : "Aucun salon sélectionné",
+            value: (
+              "Salons : " +
+              ((Array.isArray(config.traductionAuto.salonsIds)
+                ? config.traductionAuto.salonsIds
+                : (config.traductionAuto.salonId ? [config.traductionAuto.salonId] : [])
+              ).map(id => `<#${id}>`).join(", ") || "Aucun") + "\n" +
+              "État : " + (config.traductionAuto.actif === false ? "Désactivée" : "Activée") + "\n" +
+              "Langue : " + config.traductionAuto.langue + "\n" +
+              "Style : " + config.traductionAuto.ton
+            ),
             inline: false
           }
         )
@@ -3640,7 +3644,7 @@ ${texte}
               .setStyle(ButtonStyle.Success),
             new ButtonBuilder()
               .setCustomId("panel_traduction_auto")
-              .setLabel("🌍 Choisir le salon")
+              .setLabel("🌍 Ajouter des salons")
               .setStyle(ButtonStyle.Secondary),
             new ButtonBuilder()
               .setCustomId("panel_toggle_traduction_auto")
@@ -3955,11 +3959,16 @@ ${texte}`,
       return;
     }
 
-    // TRADUCTION AUTOMATIQUE DU SALON CONFIGURÉ
+    // TRADUCTION AUTOMATIQUE MULTI-SALONS
+    const salonsAuto = Array.isArray(config.traductionAuto.salonsIds)
+      ? config.traductionAuto.salonsIds
+      : (config.traductionAuto.salonId
+          ? [config.traductionAuto.salonId]
+          : []);
+
     if (
       config.traductionAuto.actif !== false &&
-      config.traductionAuto.salonId &&
-      message.channelId === config.traductionAuto.salonId
+      salonsAuto.includes(message.channelId)
     ) {
       const texteAuto = message.content?.trim();
 
