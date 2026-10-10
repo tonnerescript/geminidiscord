@@ -3884,11 +3884,6 @@ ${texte}
                 { label: "🇹🇭 Thaï", value: "thaï", default: configServeur.traductionAuto.langue === "thaï" },
                 { label: "🇻🇳 Vietnamien", value: "vietnamien", default: configServeur.traductionAuto.langue === "vietnamien" },
                 { label: "🇺🇦 Ukrainien", value: "ukrainien", default: configServeur.traductionAuto.langue === "ukrainien" },
-                { label: "🇮🇳 Hindi", value: "hindi", default: configServeur.traductionAuto.langue === "hindi" },
-                { label: "🇮🇱 Hébreu", value: "hébreu", default: configServeur.traductionAuto.langue === "hébreu" },
-                { label: "🇷🇴 Roumain", value: "roumain", default: configServeur.traductionAuto.langue === "roumain" },
-                { label: "🇧🇬 Bulgare", value: "bulgare", default: configServeur.traductionAuto.langue === "bulgare" },
-                { label: "🇭🇷 Croate", value: "croate", default: configServeur.traductionAuto.langue === "croate" }
               )
           ),
           new ActionRowBuilder().addComponents(
