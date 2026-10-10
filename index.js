@@ -2819,10 +2819,8 @@ client.on("interactionCreate", async interaction => {
           { label: "Allemand", value: "allemand" },
           { label: "Italien", value: "italien" },
           { label: "Portugais", value: "portugais" },
-          { label: "Néerlandais", value: "néerlandais" },
           { label: "Polonais", value: "polonais" },
           { label: "Turc", value: "turc" },
-          { label: "Russe", value: "russe" },
           { label: "🇸🇦 Arabe", value: "arabe" },
           { label: "🇨🇳 Chinois", value: "chinois" },
           { label: "🇯🇵 Japonais", value: "japonais" },
@@ -2839,10 +2837,7 @@ client.on("interactionCreate", async interaction => {
           { label: "🇻🇳 Vietnamien", value: "vietnamien" },
           { label: "🇺🇦 Ukrainien", value: "ukrainien" },
           { label: "🇮🇳 Hindi", value: "hindi" },
-          { label: "🇮🇱 Hébreu", value: "hébreu" },
-          { label: "🇷🇴 Roumain", value: "roumain" },
-          { label: "🇧🇬 Bulgare", value: "bulgare" },
-          { label: "🇭🇷 Croate", value: "croate" }
+          { label: "🇮🇱 Hébreu", value: "hébreu" }
         )
     );
 
