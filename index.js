@@ -16,6 +16,9 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
   ChannelSelectMenuBuilder,
   StringSelectMenuBuilder,
   ChannelType,
@@ -2892,6 +2895,150 @@ client.on("interactionCreate", async interaction => {
 client.on(
   "interactionCreate",
   async interaction => {
+
+    // ==============================================
+    // OUVERTURE DU FORMULAIRE D'ANNONCE
+    // ==============================================
+    if (
+      interaction.isButton() &&
+      interaction.customId.startsWith("myai_annonce_ouvrir:")
+    ) {
+      const auteurAutorise = interaction.customId.split(":")[1];
+
+      if (interaction.user.id !== auteurAutorise) {
+        await interaction.reply({
+          content: "🔒 Seule la personne ayant lancé +annonce peut utiliser ce bouton.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      const modal = new ModalBuilder()
+        .setCustomId(
+          `myai_annonce_modal:${interaction.guildId}:${interaction.channelId}:${interaction.user.id}`
+        )
+        .setTitle("Créer une annonce");
+
+      const champ = new TextInputBuilder()
+        .setCustomId("myai_annonce_texte")
+        .setLabel("Texte de ton annonce")
+        .setStyle(TextInputStyle.Paragraph)
+        .setPlaceholder("Écris ici ton annonce...")
+        .setRequired(true)
+        .setMaxLength(4000);
+
+      modal.addComponents(
+        new ActionRowBuilder().addComponents(champ)
+      );
+
+      await interaction.showModal(modal);
+      return;
+    }
+
+    // ==============================================
+    // ENVOI DES ANNONCES EN MESSAGE PRIVÉ
+    // ==============================================
+    if (
+      interaction.isModalSubmit() &&
+      interaction.customId.startsWith("myai_annonce_modal:")
+    ) {
+      const parties = interaction.customId.split(":");
+      const guildId = parties[1];
+      const channelId = parties[2];
+      const auteurId = parties[3];
+
+      if (
+        interaction.user.id !== auteurId ||
+        interaction.guildId !== guildId ||
+        interaction.channelId !== channelId
+      ) {
+        await interaction.reply({
+          content: "❌ Ce formulaire n'est plus valide.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      const texte = interaction.fields
+        .getTextInputValue("myai_annonce_texte")
+        .trim();
+
+      if (!texte) {
+        await interaction.reply({
+          content: "❌ Ton annonce est vide.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      await interaction.deferReply({
+        flags: MessageFlags.Ephemeral
+      });
+
+      try {
+        const role = interaction.guild.roles.cache.find(
+          r => r.name === "Supporter ━ No Contact Me"
+        );
+
+        if (!role) {
+          await interaction.editReply(
+            "❌ Je ne trouve pas le rôle Supporter ━ No Contact Me."
+          );
+          return;
+        }
+
+        // Récupération des membres du serveur
+        const membres = await interaction.guild.members.fetch();
+
+        const destinataires = membres.filter(
+          membre =>
+            !membre.user.bot &&
+            membre.roles.cache.has(role.id)
+        );
+
+        let envoyes = 0;
+        let echecs = 0;
+
+        const embed = new EmbedBuilder()
+          .setColor(0x5865F2)
+          .setTitle("📢 Nouvelle annonce")
+          .setDescription(texte)
+          .setFooter({
+            text: `Annonce envoyée par ${interaction.user.tag}`
+          })
+          .setTimestamp();
+
+        // Envoi individuel en message privé
+        for (const membre of destinataires.values()) {
+          try {
+            await membre.send({
+              embeds: [embed],
+              allowedMentions: { parse: [] }
+            });
+            envoyes++;
+          } catch (error) {
+            echecs++;
+          }
+        }
+
+        await interaction.editReply(
+          "📢 **Envoi de l'annonce terminé !**\n\n" +
+          `✅ Messages privés envoyés : **${envoyes}**\n` +
+          `❌ Échecs d'envoi : **${echecs}**\n` +
+          `👥 Membres ciblés : **${destinataires.size}**`
+        );
+
+      } catch (error) {
+        console.error("Erreur commande annonce :", error);
+
+        await interaction.editReply(
+          "❌ Une erreur est survenue pendant l'envoi des annonces. Vérifie les permissions et les intents du bot."
+        ).catch(() => {});
+      }
+
+      return;
+    }
+
     if (
       interaction.isStringSelectMenu() &&
       ["panel_langue_auto", "panel_ton_auto"].includes(interaction.customId)
@@ -4172,6 +4319,30 @@ ${texte}`,
       return;
     }
 
+
+    // ==================================================
+    // COMMANDE +ANNONCE
+    // ==================================================
+
+    if (message.content.trim().toLowerCase() === "+annonce") {
+      const bouton = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`myai_annonce_ouvrir:${message.author.id}`)
+          .setLabel("Rédiger une annonce")
+          .setEmoji("📢")
+          .setStyle(ButtonStyle.Primary)
+      );
+
+      await message.reply({
+        content:
+          "📢 **Création d'une annonce**\\n" +
+          "Clique sur le bouton ci-dessous pour rédiger ton message. " +
+          "Il sera envoyé en message privé à tous les membres possédant le rôle **Supporter ━ No Contact Me**.",
+        components: [bouton]
+      });
+
+      return;
+    }
 
     // ==================================================
     // COMMANDES +TRADUIT
