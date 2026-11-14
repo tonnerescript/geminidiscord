@@ -3608,7 +3608,7 @@ ${texte}
     // ==================================================
     // ==================================================
 
-    
+
 
     // ==================================================
     // /TRADUIRE
@@ -4171,6 +4171,133 @@ ${texte}`,
     if (!message.guild) {
       return;
     }
+
+
+    // ==================================================
+    // COMMANDES +TRADUIT
+    // ==================================================
+
+    const commandeTraduction = message.content
+      .trim()
+      .match(/^\+traduit(\d*)\b(?:\s+(.+))?$/i);
+
+    if (commandeTraduction) {
+
+      const position = commandeTraduction[1]
+        ? Number(commandeTraduction[1])
+        : 1;
+
+      const langueDemandee =
+        (commandeTraduction[2] || "").trim();
+
+      if (position < 1 || position > 10) {
+        await message.reply("❌ Utilise une commande entre +traduit et +traduit10.");
+        return;
+      }
+
+      if (!langueDemandee) {
+        await message.reply("❌ Indique une langue. Exemple : `+traduit2 anglais`.");
+        return;
+      }
+
+      if (
+        !message.member?.roles?.cache?.some(
+          role => role.name === "Supporter ━ No Contact Me"
+        )
+      ) {
+        await message.reply("🔒 Tu n'as pas le rôle requis pour utiliser Myai.");
+        return;
+      }
+
+      const langueFinale = obtenirLangue(langueDemandee);
+
+      if (!langueFinale) {
+        await message.reply("❌ Langue non reconnue. Exemple : `+traduit anglais`.");
+        return;
+      }
+
+      try {
+
+        const historique =
+          await message.channel.messages.fetch({
+            limit: 100
+          });
+
+        const messages = [...historique.values()]
+          .filter(msg =>
+            msg.id !== message.id &&
+            msg.createdTimestamp < message.createdTimestamp &&
+            !msg.author.bot &&
+            msg.content?.trim() &&
+            !/^\+traduit\d*\b/i.test(msg.content.trim())
+          )
+          .sort(
+            (a, b) =>
+              b.createdTimestamp - a.createdTimestamp
+          );
+
+        const original = messages[position - 1];
+
+        if (!original) {
+          await message.reply(
+            `❌ Je ne trouve pas le ${position === 1 ? "dernier" : position + "e"} message textuel à traduire.`
+          );
+          return;
+        }
+
+        const texte = original.content.trim();
+
+        const resultat = await ajouterDansLaFile(
+          () =>
+            appelerGeminiRapide(
+              `Tu es un traducteur professionnel.
+
+Traduis exactement le texte suivant en ${langueFinale}.
+
+RÈGLES :
+- Retourne uniquement la traduction.
+- Ne donne aucune explication.
+- Ne résume pas.
+- Ne supprime aucune information.
+- Conserve le sens et les paragraphes.
+
+TEXTE :
+${texte}`,
+              {
+                estLong: texte.length > 1200,
+                question: texte,
+                userId: message.author.id
+              }
+            )
+        );
+
+        const traduction = resultat?.texte?.trim();
+
+        if (!traduction) {
+          await message.reply("❌ Myai n'a pas réussi à produire la traduction.");
+          return;
+        }
+
+        const morceaux =
+          traduction.match(/[\s\S]{1,1900}/g) || [];
+
+        for (const morceau of morceaux) {
+          await message.channel.send(morceau);
+        }
+
+      } catch (error) {
+
+        console.error("❌ Erreur commande +traduit :", error);
+
+        await message.reply(
+          "❌ Impossible de traduire ce message pour le moment."
+        ).catch(() => {});
+
+      }
+
+      return;
+    }
+
 
     // TRADUCTION AUTOMATIQUE MULTI-SALONS
     const configServeur = obtenirConfigServeur(message.guildId);
