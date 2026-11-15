@@ -116,9 +116,43 @@ function obtenirModeEffectif(userId, question = "") {
 }
 const questionsRegeneration = new Map();
 
-const fileAttente = [];
 
-let geminiBusy = false;
+
+// ======================================================
+// LIMITEUR GLOBAL DES OPERATIONS IA
+// ======================================================
+
+const fileAttenteIA = [];
+let operationsIAActives = 0;
+const LIMITE_OPERATIONS_IA = 3;
+
+function executerAvecLimiteIA(tache) {
+  return new Promise((resolve, reject) => {
+    fileAttenteIA.push({ tache, resolve, reject });
+    traiterFileIA();
+  });
+}
+
+function traiterFileIA() {
+  while (
+    operationsIAActives < LIMITE_OPERATIONS_IA &&
+    fileAttenteIA.length > 0
+  ) {
+    const operation = fileAttenteIA.shift();
+    operationsIAActives++;
+
+    Promise.resolve()
+      .then(() => operation.tache())
+      .then(operation.resolve)
+      .catch(operation.reject)
+      .finally(() => {
+        operationsIAActives--;
+        traiterFileIA();
+      });
+  }
+}
+
+
 
 // Dernier modèle qui a fonctionné
 let dernierModeleOK = null;
@@ -1325,7 +1359,7 @@ async function analyserImageGemini(
   return texte.trim();
 }
 
-async function visionAvecFallback(
+async function visionAvecFallbackInterne(
   prompt,
   imageUrl,
   mimeType
@@ -1376,6 +1410,16 @@ async function visionAvecFallback(
     new Error(
       "Aucun modèle Vision disponible."
     )
+  );
+}
+
+async function visionAvecFallback(
+  prompt,
+  imageUrl,
+  mimeType
+) {
+  return executerAvecLimiteIA(() =>
+    visionAvecFallbackInterne(prompt, imageUrl, mimeType)
   );
 }
 
@@ -1928,7 +1972,7 @@ function messageProtection() {
 // GEMINI RAPIDE + FALLBACK AUTOMATIQUE
 // ======================================================
 
-async function appelerGeminiRapide(
+async function appelerGeminiRapideInterne(
   prompt,
   options = {}
 ) {
@@ -2216,66 +2260,15 @@ async function appelerGeminiRapide(
   throw erreurFinale;
 }
 
-// ======================================================
-// FILE D'ATTENTE
-// ======================================================
-
-function ajouterDansLaFile(
-  tache
+async function appelerGeminiRapide(
+  prompt,
+  options = {}
 ) {
-  return new Promise(
-    (resolve, reject) => {
-
-      fileAttente.push({
-        tache,
-        resolve,
-        reject
-      });
-
-      traiterFile();
-    }
+  return executerAvecLimiteIA(() =>
+    appelerGeminiRapideInterne(prompt, options)
   );
 }
 
-async function traiterFile() {
-  if (geminiBusy) {
-    return;
-  }
-
-  const element =
-    fileAttente.shift();
-
-  if (!element) {
-    return;
-  }
-
-  geminiBusy = true;
-
-  try {
-    const resultat =
-      await element.tache();
-
-    element.resolve(
-      resultat
-    );
-
-  } catch (error) {
-
-    element.reject(
-      error
-    );
-
-  } finally {
-
-    geminiBusy = false;
-
-    if (
-      fileAttente.length > 0
-    ) {
-      traiterFile();
-    }
-  }
-}
 
 // ======================================================
 // GENERATION
@@ -3840,16 +3833,13 @@ ${texte}
 `;
 
         const resultat =
-          await ajouterDansLaFile(
-            () =>
-              appelerGeminiRapide(
-                prompt,
-                {
-                  estLong:
-                    texte.length >
-                    1200
-                }
-              )
+          await appelerGeminiRapide(
+            prompt,
+            {
+              estLong:
+                texte.length >
+                1200
+            }
           );
 
         const contenu =
@@ -4418,10 +4408,8 @@ ${texte}`,
 
         const texte = original.content.trim();
 
-        const resultat = await ajouterDansLaFile(
-          () =>
-            appelerGeminiRapide(
-              `Tu es un traducteur professionnel.
+        const resultat = await appelerGeminiRapide(
+          `Tu es un traducteur professionnel.
 
 Traduis exactement le texte suivant en ${langueFinale}.
 
@@ -4434,12 +4422,11 @@ RÈGLES :
 
 TEXTE :
 ${texte}`,
-              {
-                estLong: texte.length > 1200,
-                question: texte,
-                userId: message.author.id
-              }
-            )
+          {
+            estLong: texte.length > 1200,
+            question: texte,
+            userId: message.author.id
+          }
         );
 
         const traduction = resultat?.texte?.trim();
@@ -4618,20 +4605,17 @@ ${texteAuto}`,
         );
 
       const resultat =
-        await ajouterDansLaFile(
-          () =>
-            image
-              ? visionAvecFallback(
-                  question ||
-                    "Analyse cette image.",
-                  image.url,
-                  image.contentType
-                )
-              : genererAvecGemini(
-                  userId,
-                  question
-                )
-        );
+        image
+          ? await visionAvecFallback(
+              question ||
+                "Analyse cette image.",
+              image.url,
+              image.contentType
+            )
+          : await genererAvecGemini(
+              userId,
+              question
+            );
 
       if (
         !resultat.traduction
