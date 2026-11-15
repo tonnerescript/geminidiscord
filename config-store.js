@@ -91,7 +91,9 @@ function obtenirConfigServeur(guildId) {
       : defaut.traductionAuto;
 
     config.serveurs[guildId] = {
-      traductionAuto: fusionnerTraduction(source)
+      traductionAuto: fusionnerTraduction(source),
+      sondages: [],
+      annonces: []
     };
 
     sauvegarderConfig(config);
@@ -100,6 +102,9 @@ function obtenirConfigServeur(guildId) {
       config.serveurs[guildId].traductionAuto
     );
   }
+
+  config.serveurs[guildId].sondages ??= [];
+  config.serveurs[guildId].annonces ??= [];
 
   return config.serveurs[guildId];
 }

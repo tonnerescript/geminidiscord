@@ -25,6 +25,48 @@
         "langue": "fr",
         "ton": "naturel"
       }
+    },
+    "1558960898578587678": {
+      "traductionAuto": {
+        "salonId": null,
+        "salonsIds": [],
+        "salons": {},
+        "actif": true,
+        "langue": "fr",
+        "ton": "naturel"
+      },
+      "sondages": [
+        {
+          "id": "mwhwho3ibne7",
+          "question": "Quel genre de jeux vidéo préférez-vous ?",
+          "options": [
+            "Action / Aventure",
+            "RPG / Monde ouvert",
+            "Stratégie / Gestion",
+            "Multijoueur / FPS"
+          ],
+          "votes": {
+            "1430215737255133266": 1
+          },
+          "createdAt": "2026-11-15T13:59:01.950Z",
+          "createdBy": "1430215737255133266",
+          "channelId": "1558963979395665991",
+          "messageId": "1571524935069995034",
+          "closed": false
+        }
+      ],
+      "annonces": [
+        {
+          "date": "2026-11-15T14:00:18.483Z",
+          "auteurId": "1430215737255133266",
+          "auteurTag": "petittonnere00000",
+          "texte": "Test",
+          "cibles": 3,
+          "envoyes": 3,
+          "echecs": 0,
+          "erreursDetail": {}
+        }
+      ]
     }
   }
 }

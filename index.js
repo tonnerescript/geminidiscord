@@ -32,6 +32,64 @@ const {
 const { GoogleGenAI } = require("@google/genai");
 
 // ======================================================
+// SONDAGES IA V5
+// ======================================================
+
+function creerEmbedSondage(sondage) {
+  const total = Object.keys(sondage.votes || {}).length;
+
+  const lignes = sondage.options.map((option, index) => {
+    const nombre = Object.values(sondage.votes || {})
+      .filter(vote => Number(vote) === index).length;
+
+    const pourcentage = total
+      ? Math.round(nombre / total * 100)
+      : 0;
+
+    return `**${index + 1}. ${option}**\n🗳️ ${nombre} vote(s) — ${pourcentage}%`;
+  });
+
+  return new EmbedBuilder()
+    .setColor(sondage.closed ? 0x747F8D : 0x5865F2)
+    .setTitle("📊 " + sondage.question)
+    .setDescription(
+      lignes.join("\n\n") +
+      `\n\n👥 **Total des votes : ${total}**`
+    )
+    .setFooter({
+      text: `Sondage ${sondage.id} • ${sondage.closed ? "Terminé" : "Vote ouvert"}`
+    })
+    .setTimestamp(new Date(sondage.createdAt));
+}
+
+function creerBoutonsSondage(sondage) {
+  const ligne = new ActionRowBuilder();
+
+  sondage.options.forEach((option, index) => {
+    const dejaVote = Object.values(sondage.votes || {})
+      .some(vote => Number(vote) === index);
+
+    ligne.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`myai_sondage_vote:${sondage.id}:${index}`)
+        .setLabel(option.slice(0, 80))
+        .setStyle(
+          sondage.closed
+            ? ButtonStyle.Secondary
+            : ButtonStyle.Primary
+        )
+        .setDisabled(Boolean(sondage.closed))
+    );
+  });
+
+  return [ligne];
+}
+
+// ======================================================
+// MESSAGES / MENTIONS
+// ======================================================
+
+// ======================================================
 // CONFIGURATION
 // ======================================================
 
@@ -2924,6 +2982,70 @@ client.on(
   async interaction => {
 
     // ==============================================
+    // VOTES DES SONDAGES IA
+    // ==============================================
+    if (
+      interaction.isButton() &&
+      interaction.customId.startsWith("myai_sondage_vote:")
+    ) {
+      if (!interaction.guildId) {
+        await interaction.reply({
+          content: "❌ Ce sondage doit être utilisé sur son serveur.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      const parties = interaction.customId.split(":");
+      const sondageId = parties[1];
+      const choix = Number(parties[2]);
+
+      const configServeur = obtenirConfigServeur(interaction.guildId);
+      const sondage = (configServeur.sondages || [])
+        .find(item => item.id === sondageId);
+
+      if (!sondage) {
+        await interaction.reply({
+          content: "❌ Ce sondage n'existe plus.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      if (sondage.closed) {
+        await interaction.reply({
+          content: "⏹️ Ce sondage est terminé.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      if (
+        !Number.isInteger(choix) ||
+        choix < 0 ||
+        choix >= sondage.options.length
+      ) {
+        await interaction.reply({
+          content: "❌ Ce choix n'est pas valide.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      sondage.votes ??= {};
+      sondage.votes[interaction.user.id] = choix;
+
+      sauvegarderConfig(config);
+
+      await interaction.update({
+        embeds: [creerEmbedSondage(sondage)],
+        components: creerBoutonsSondage(sondage)
+      });
+
+      return;
+    }
+
+    // ==============================================
     // RECEPTION D'UNE IDEE
     // ==============================================
     if (
@@ -3111,6 +3233,7 @@ client.on(
           .setTimestamp();
 
         // Envoi individuel en message privé
+        const erreursDetail = {};
         for (const membre of destinataires.values()) {
           try {
             await membre.send({
@@ -3120,8 +3243,25 @@ client.on(
             envoyes++;
           } catch (error) {
             echecs++;
+            const code = String(error?.code || error?.message || "Erreur inconnue").slice(0, 100);
+            erreursDetail[code] = (erreursDetail[code] || 0) + 1;
           }
         }
+
+        const configServeur = obtenirConfigServeur(guildId);
+        configServeur.annonces ??= [];
+        configServeur.annonces.push({
+          date: new Date().toISOString(),
+          auteurId: interaction.user.id,
+          auteurTag: interaction.user.tag,
+          texte,
+          cibles: destinataires.size,
+          envoyes,
+          echecs,
+          erreursDetail
+        });
+        configServeur.annonces = configServeur.annonces.slice(-50);
+        sauvegarderConfig(config);
 
         await interaction.editReply(
           "📢 **Envoi de l'annonce terminé !**\n\n" +
@@ -4517,6 +4657,240 @@ ${texte}`,
         await message.reply(
           "❌ Impossible de vérifier cet identifiant Discord. Vérifie l'ID et réessaie."
         ).catch(() => {});
+      }
+
+      return;
+    }
+
+    // ==================================================
+    // COMMANDES SONDAGES IA
+    // ==================================================
+
+    if (/^\+sondage(?:\s|$)/i.test(message.content.trim())) {
+      if (!estOwner(message.author.id)) {
+        await message.reply("🔒 Seuls les Owners peuvent créer des sondages.");
+        return;
+      }
+
+      const sujet = message.content.trim().replace(/^\+sondage\s*/i, "").trim();
+
+      if (!sujet) {
+        await message.reply(
+          "❌ Utilisation : `+sondage sujet du sondage`"
+        );
+        return;
+      }
+
+      await message.reply("🧠 Myai prépare ton sondage...");
+
+      try {
+        const resultat = await appelerGeminiRapide(
+          `Crée un sondage clair et intéressant sur ce sujet : ${sujet}
+
+Réponds uniquement avec un objet JSON valide au format :
+{
+  "question": "Question du sondage",
+  "options": ["Choix 1", "Choix 2", "Choix 3", "Choix 4"]
+}
+
+Règles :
+- Une question courte et compréhensible.
+- Entre 2 et 5 choix.
+- Choix courts, distincts et pertinents.
+- Aucun texte en dehors du JSON.`,
+          {
+            estLong: false,
+            question: sujet,
+            userId: message.author.id
+          }
+        );
+
+        const texteIA = String(resultat?.texte || "")
+          .replace(/^```(?:json)?\s*/i, "")
+          .replace(/\s*```$/, "")
+          .trim();
+
+        const debut = texteIA.indexOf("{");
+        const fin = texteIA.lastIndexOf("}");
+
+        if (debut === -1 || fin <= debut) {
+          throw new Error("Réponse JSON invalide de Gemini.");
+        }
+
+        const donnees = JSON.parse(texteIA.slice(debut, fin + 1));
+
+        const question = String(donnees.question || "").trim();
+        const options = Array.isArray(donnees.options)
+          ? donnees.options
+              .map(option => String(option).trim())
+              .filter(Boolean)
+              .slice(0, 5)
+          : [];
+
+        if (
+          !question ||
+          question.length > 250 ||
+          options.length < 2
+        ) {
+          throw new Error("Question ou choix invalides.");
+        }
+
+        const configServeur = obtenirConfigServeur(message.guildId);
+
+        configServeur.sondages ??= [];
+
+        const sondage = {
+          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          question,
+          options,
+          votes: {},
+          createdAt: new Date().toISOString(),
+          createdBy: message.author.id,
+          channelId: message.channelId,
+          messageId: null,
+          closed: false
+        };
+
+        const publication = await message.channel.send({
+          embeds: [creerEmbedSondage(sondage)],
+          components: creerBoutonsSondage(sondage)
+        });
+
+        sondage.messageId = publication.id;
+        configServeur.sondages.push(sondage);
+
+        // Conserver les 100 derniers sondages.
+        configServeur.sondages =
+          configServeur.sondages.slice(-100);
+
+        sauvegarderConfig(config);
+
+        await message.channel.send(
+          `✅ Sondage créé ! Identifiant : \`${sondage.id}\``
+        );
+
+      } catch (error) {
+        console.error("Erreur création sondage :", error);
+
+        await message.channel.send(
+          "❌ Myai n'a pas réussi à créer le sondage. Réessaie avec un sujet plus simple."
+        );
+      }
+
+      return;
+    }
+
+    if (/^\+sondage-fermer(?:\s|$)/i.test(message.content.trim())) {
+      if (!estOwner(message.author.id)) {
+        await message.reply("🔒 Seuls les Owners peuvent fermer les sondages.");
+        return;
+      }
+
+      const sondageId = message.content.trim()
+        .replace(/^\+sondage-fermer\s*/i, "")
+        .trim();
+
+      if (!sondageId) {
+        await message.reply("❌ Utilisation : `+sondage-fermer ID`");
+        return;
+      }
+
+      const configServeur = obtenirConfigServeur(message.guildId);
+      const sondage = (configServeur.sondages || [])
+        .find(item => item.id === sondageId);
+
+      if (!sondage) {
+        await message.reply("❌ Sondage introuvable.");
+        return;
+      }
+
+      if (sondage.closed) {
+        await message.reply("ℹ️ Ce sondage est déjà fermé.");
+        return;
+      }
+
+      sondage.closed = true;
+      sondage.closedAt = new Date().toISOString();
+      sauvegarderConfig(config);
+
+      try {
+        const salon = await client.channels.fetch(sondage.channelId);
+        const publication = salon
+          ? await salon.messages.fetch(sondage.messageId)
+          : null;
+
+        if (publication) {
+          await publication.edit({
+            embeds: [creerEmbedSondage(sondage)],
+            components: creerBoutonsSondage(sondage)
+          });
+        }
+      } catch (error) {
+        console.error("Actualisation sondage fermé :", error);
+      }
+
+      await message.reply(
+        `⏹️ Sondage \`${sondage.id}\` fermé. Votes enregistrés : **${Object.keys(sondage.votes || {}).length}**.`
+      );
+      return;
+    }
+
+    // ==================================================
+    // STATISTIQUES ET HISTORIQUE DES ANNONCES
+    // ==================================================
+
+    if (
+      ["+annonce-stats", "+annonce-historique"]
+        .includes(message.content.trim().toLowerCase())
+    ) {
+      if (!estOwner(message.author.id)) {
+        await message.reply("🔒 Seuls les Owners peuvent consulter les statistiques des annonces.");
+        return;
+      }
+
+      const configServeur = obtenirConfigServeur(message.guildId);
+      const historique = configServeur.annonces || [];
+
+      if (message.content.trim().toLowerCase() === "+annonce-stats") {
+        const total = historique.length;
+        const envoyes = historique.reduce((s, a) => s + (a.envoyes || 0), 0);
+        const echecs = historique.reduce((s, a) => s + (a.echecs || 0), 0);
+        const cibles = historique.reduce((s, a) => s + (a.cibles || 0), 0);
+
+        await message.reply({
+          embeds: [
+            new EmbedBuilder()
+              .setColor(0x5865F2)
+              .setTitle("📊 Statistiques des annonces")
+              .addFields(
+                { name: "Annonces enregistrées", value: String(total), inline: true },
+                { name: "DM envoyés", value: String(envoyes), inline: true },
+                { name: "Échecs", value: String(echecs), inline: true },
+                { name: "Destinataires ciblés", value: String(cibles), inline: true }
+              )
+              .setTimestamp()
+          ]
+        });
+      } else {
+        if (!historique.length) {
+          await message.reply("ℹ️ Aucun envoi d'annonce enregistré.");
+          return;
+        }
+
+        const lignes = historique.slice(-10).reverse().map((annonce, index) => {
+          const date = new Date(annonce.date).toLocaleString("fr-FR");
+          return `**${index + 1}. ${date}** — ${annonce.envoyes} envoyés / ${annonce.echecs} échecs — auteur : <@${annonce.auteurId}>`;
+        });
+
+        await message.reply({
+          embeds: [
+            new EmbedBuilder()
+              .setColor(0x5865F2)
+              .setTitle("📜 Historique des annonces")
+              .setDescription(lignes.join("\n"))
+              .setFooter({ text: "10 derniers envois maximum" })
+          ]
+        });
       }
 
       return;
