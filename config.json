@@ -1,9 +1,30 @@
 {
   "traductionAuto": {
     "salonId": null,
+    "salonsIds": [],
+    "salons": {},
+    "actif": true,
     "langue": "fr",
-    "ton": "naturel",
-    "actif": true
+    "ton": "naturel"
   },
-  "preferences": {}
+  "preferences": {},
+  "owners": [],
+  "serveurs": {
+    "1544868049130229820": {
+      "traductionAuto": {
+        "salonId": "1553975321689067530",
+        "salonsIds": [
+          "1553975321689067530"
+        ],
+        "salons": {
+          "1553975321689067530": {
+            "langue": "anglais"
+          }
+        },
+        "actif": true,
+        "langue": "fr",
+        "ton": "naturel"
+      }
+    }
+  }
 }

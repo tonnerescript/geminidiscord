@@ -81,6 +81,36 @@ const ai = new GoogleGenAI({
 });
 
 // ======================================================
+// GESTION DES OWNERS
+// ======================================================
+
+function obtenirOwners() {
+  const ownersConfig = Array.isArray(config.owners)
+    ? config.owners.map(String)
+    : [];
+
+  const ownerPrincipal = String(
+    process.env.OWNER_ID || ""
+  ).trim();
+
+  const liste = [
+    ...ownersConfig,
+    ...( /^\d{17,20}$/.test(ownerPrincipal)
+      ? [ownerPrincipal]
+      : [])
+  ];
+
+  return [...new Set(
+    liste.filter(id => /^\d{17,20}$/.test(id))
+  )];
+}
+
+function estOwner(userId) {
+  return obtenirOwners().includes(String(userId));
+}
+
+
+// ======================================================
 // STOCKAGE
 // ======================================================
 
@@ -4414,6 +4444,83 @@ ${texte}`,
       return;
     }
 
+
+    // ==================================================
+    // COMMANDE +OWNER
+    // ==================================================
+
+    if (/^\+owner(?:\s|$)/i.test(message.content.trim())) {
+      if (!estOwner(message.author.id)) {
+        await message.reply(
+          "🔒 Seuls les Owners de Myai peuvent ajouter des Owners."
+        );
+        return;
+      }
+
+      const correspondance = message.content
+        .trim()
+        .match(/^\+owner\s+(\d{17,20})$/i);
+
+      if (!correspondance) {
+        await message.reply(
+          "❌ Utilisation : `+owner ID_DISCORD`"
+        );
+        return;
+      }
+
+      const nouvelOwnerId = correspondance[1];
+
+      if (obtenirOwners().includes(nouvelOwnerId)) {
+        await message.reply(
+          "ℹ️ Cet utilisateur est déjà Owner de Myai."
+        );
+        return;
+      }
+
+      try {
+        const nouvelOwner = await client.users.fetch(
+          nouvelOwnerId
+        );
+
+        if (nouvelOwner.bot) {
+          await message.reply(
+            "❌ Impossible d'ajouter un compte bot comme Owner."
+          );
+          return;
+        }
+
+        if (!Array.isArray(config.owners)) {
+          config.owners = [];
+        }
+
+        config.owners = [
+          ...new Set([
+            ...config.owners.map(String),
+            nouvelOwnerId
+          ])
+        ];
+
+        sauvegarderConfig(config);
+
+        await message.reply(
+          `✅ **${nouvelOwner.tag}** est maintenant Owner de Myai.\n` +
+          "Son autorisation restera enregistrée après les redémarrages."
+        );
+
+        console.log(
+          `👑 Nouvel Owner ajouté : ${nouvelOwner.tag} (${nouvelOwnerId}) par ${message.author.tag}.`
+        );
+
+      } catch (error) {
+        console.error("Erreur commande +owner :", error);
+
+        await message.reply(
+          "❌ Impossible de vérifier cet identifiant Discord. Vérifie l'ID et réessaie."
+        ).catch(() => {});
+      }
+
+      return;
+    }
 
     // ==================================================
     // COMMANDE +ANNONCE

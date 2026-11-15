@@ -13,6 +13,7 @@ const defaut = {
     ton: "naturel"
   },
   preferences: {},
+  owners: [],
   serveurs: {}
 };
 
@@ -49,6 +50,13 @@ function chargerConfig() {
     return {
       ...structuredClone(defaut),
       ...contenu,
+      owners: Array.isArray(contenu.owners)
+        ? [...new Set(
+            contenu.owners
+              .map(String)
+              .filter(id => /^\d{17,20}$/.test(id))
+          )]
+        : [],
       traductionAuto: fusionnerTraduction(contenu.traductionAuto),
       preferences: { ...(contenu.preferences || {}) },
       serveurs: { ...(contenu.serveurs || {}) }
