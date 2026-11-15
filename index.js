@@ -2910,6 +2910,12 @@ client.on(
 
       const ownerId = String(process.env.OWNER_ID || "").trim();
 
+      console.log("===== DIAGNOSTIC OWNER_ID =====");
+      console.log("Présent :", Boolean(ownerId));
+      console.log("Longueur :", ownerId.length);
+      console.log("Format valide :", /^\d{17,20}$/.test(ownerId));
+      console.log("================================");
+
       if (!ownerId || !/^\d{17,20}$/.test(ownerId)) {
         await interaction.editReply(
           "❌ Le propriétaire de Myai n'est pas correctement configuré. Réessaie plus tard."
