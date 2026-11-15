@@ -8,6 +8,13 @@ const {
 } = require("./config-store");
 
 const {
+  creerSauvegarde,
+  trouverSauvegarde
+} = require("./backup-store");
+
+const implantationsEnAttente = new Map();
+
+const {
   EmbedBuilder,
   AttachmentBuilder,
   Client,
@@ -4078,7 +4085,7 @@ client.on(
       "help"
     ) {
       await interaction.reply({
-        content: "🤖 **MYAI — CENTRE D'AIDE**\n\n🧠 **INTELLIGENCE ARTIFICIELLE**\n`/ask question` — Poser une question à Myai.\n`@Myai ton message` — Discuter avec Myai.\n\n🎛️ **COMMANDES PERSONNELLES**\n`/mode` — Choisir le mode Rapide ou Précis.\n`/idee` — Envoyer une idée.\n`/help` — Afficher cette aide.\n`/panel` — Panneau de contrôle réservé aux Owners.\n\n🌍 **TRADUCTION AUTOMATIQUE**\n• Traduction automatique dans les salons configurés.\n• Configuration des salons, langues et tons depuis le panel.\n• Répondre à un message et mentionner Myai avec `traduit` pour le traduire.\n\n🗳️ **SONDAGES IA — OWNERS**\n`+sondage sujet` — Créer un sondage avec l'IA.\n`+sondage-fermer ID` — Fermer un sondage.\n• Votes interactifs et possibilité de changer son vote.\n\n📢 **ANNONCES**\n`+annonce` — Ouvrir le formulaire de création d'annonce.\n`+annonce-stats` — Voir les statistiques des annonces.\n`+annonce-historique` — Consulter l'historique.\n\n👑 **OWNERS**\n`+owner` — Gérer les Owners autorisés.\n\n⚡ **SYSTÈME IA**\n• Gestion automatique des quotas et des modèles.\n• Modèles de secours en cas de saturation.\n• Gestion des délais et des erreurs.\n• Bouton de copie sur les réponses compatibles.\n\n🔒 Certaines fonctions sont réservées aux Owners ou aux membres Supporter.",
+        content: "🤖 **MYAI — CENTRE D'AIDE**\n\n🧠 **INTELLIGENCE ARTIFICIELLE**\n`/ask question` — Poser une question à Myai.\n`@Myai ton message` — Discuter avec Myai.\n\n🎛️ **COMMANDES PERSONNELLES**\n`/mode` — Choisir le mode Rapide ou Précis.\n`/idee` — Envoyer une idée.\n`/help` — Afficher cette aide.\n`/panel` — Panneau de contrôle réservé aux Owners.\n\n🌍 **TRADUCTION**\n`+traduit langue` — Traduire le dernier message compatible.\n`+traduit2 langue` à `+traduit10 langue` — Traduire un message plus ancien.\nRépondre à un message et mentionner Myai avec `traduit` — Recevoir la traduction en français en message privé.\nTraduction automatique dans les salons configurés depuis le panel.\nLes commandes +traduit nécessitent le rôle Supporter.\n\n🗳️ **SONDAGES IA — OWNERS**\n`+sondage sujet` — Créer un sondage avec l'IA.\n`+sondage-fermer ID` — Fermer un sondage.\nVotes interactifs et possibilité de changer son vote.\n\n📢 **ANNONCES**\n`+annonce` — Ouvrir le formulaire de création d'annonce.\n`+annonce-stats` — Voir les statistiques.\n`+annonce-historique` — Consulter l'historique.\n\n👑 **OWNERS**\n`+owner ID_DISCORD` — Ajouter un Owner.\n\n📦 **SAUVEGARDES MYAI — OWNERS**\n`+sauvegarde Nom` — Créer une sauvegarde de la configuration.\n`+implant sauvegarde Nom` — Prévisualiser une implantation.\n`+implant sauvegarde confirmer Nom` — Confirmer l'implantation.\nLes Owners importés deviennent des Owners globaux.\n\n⚡ **SYSTÈME IA**\nGestion des quotas et des modèles de secours.\nGestion automatique des délais et des erreurs.\nBouton de copie sur les réponses compatibles.\n\n🔒 Certaines fonctions sont réservées aux Owners ou aux membres Supporter.",
         flags: MessageFlags.Ephemeral
       });
 
@@ -4186,7 +4193,385 @@ ${texte}`,
 
 
     // ==================================================
+    // MYAI V5 - SAUVEGARDES ET IMPLANTATION
+    // ==================================================
+
+    const commandeSauvegarde = message.content.trim();
+
+    if (
+      /^\+sauvegarde(?:\s|$)/i.test(commandeSauvegarde) ||
+      /^\+implant\s+sauvegarde(?:\s|$)/i.test(commandeSauvegarde)
+    ) {
+      if (!estOwner(message.author.id)) {
+        await message.reply(
+          "🔒 Cette commande est réservée aux Owners de Myai."
+        );
+        return;
+      }
+
+      const creation = /^\+sauvegarde(?:\s|$)/i.test(
+        commandeSauvegarde
+      );
+
+      // CREATION DE LA SAUVEGARDE
+      if (creation) {
+        const match = commandeSauvegarde.match(
+          /^\+sauvegarde\s+(.+)$/i
+        );
+
+        if (!match) {
+          await message.reply(
+            "❌ Utilisation : +sauvegarde Nom"
+          );
+          return;
+        }
+
+        const nom = match[1].trim();
+
+        if (!nom || nom.length > 80) {
+          await message.reply(
+            "❌ Le nom doit contenir entre 1 et 80 caractères."
+          );
+          return;
+        }
+
+        try {
+          const serveur = structuredClone(
+            obtenirConfigServeur(message.guildId)
+          );
+
+          serveur.traductionAuto ??= {};
+          serveur.sondages ??= [];
+          serveur.annonces ??= [];
+
+          const traduction = serveur.traductionAuto;
+
+          const ids = [
+            ...(Array.isArray(traduction.salonsIds)
+              ? traduction.salonsIds
+              : []),
+            ...(traduction.salonId ? [traduction.salonId] : []),
+            ...Object.keys(traduction.salons || {})
+          ];
+
+          const idsUniques = [...new Set(ids.map(String))];
+          const salonsMeta = {};
+
+          await message.guild.channels.fetch().catch(() => null);
+
+          for (const id of idsUniques) {
+            const salon = message.guild.channels.cache.get(id);
+
+            if (salon && salon.guildId === message.guildId) {
+              salonsMeta[id] = {
+                name: salon.name,
+                type: salon.type
+              };
+            }
+          }
+
+          const sauvegarde = creerSauvegarde(nom, {
+            sourceGuildId: message.guildId,
+            sourceGuildName: message.guild.name,
+            owners: Array.isArray(config.owners)
+              ? [...new Set(
+                  config.owners
+                    .map(String)
+                    .filter(id => /^\d{17,20}$/.test(id))
+                )]
+              : [],
+            serveur,
+            salonsMeta
+          });
+
+          await message.reply(
+            "✅ **Sauvegarde créée !**\n\n" +
+            "📦 Nom : **" + sauvegarde.nom + "**\n" +
+            "🏠 Serveur : **" + message.guild.name + "**\n" +
+            "👑 Owners : **" + sauvegarde.owners.length + "**\n" +
+            "🌍 Salons de traduction : **" + idsUniques.length + "**\n" +
+            "🗳️ Sondages : **" + serveur.sondages.length + "**\n" +
+            "📢 Annonces : **" + serveur.annonces.length + "**\n\n" +
+            "La sauvegarde est enregistrée."
+          );
+        } catch (erreur) {
+          console.error("Erreur sauvegarde Myai :", erreur);
+
+          await message.reply(
+            "❌ Erreur pendant la sauvegarde : " + erreur.message
+          );
+        }
+
+        return;
+      }
+
+      // IMPORTATION
+      const match = commandeSauvegarde.match(
+        /^\+implant\s+sauvegarde\s+(.+)$/i
+      );
+
+      if (!match) {
+        await message.reply(
+          "❌ Utilisation : +implant sauvegarde Nom"
+        );
+        return;
+      }
+
+      const argument = match[1].trim();
+      const confirmation = argument.match(/^confirmer\s+(.+)$/i);
+      const nom = confirmation ? confirmation[1].trim() : argument;
+
+      if (!nom || nom.length > 80) {
+        await message.reply("❌ Nom de sauvegarde invalide.");
+        return;
+      }
+
+      let sauvegarde;
+
+      try {
+        sauvegarde = trouverSauvegarde(nom);
+      } catch (erreur) {
+        console.error("Erreur lecture sauvegardes :", erreur);
+
+        await message.reply(
+          "❌ Impossible de lire les sauvegardes."
+        );
+        return;
+      }
+
+      if (!sauvegarde) {
+        await message.reply(
+          "❌ Aucune sauvegarde trouvée sous le nom **" +
+          nom + "**."
+        );
+        return;
+      }
+
+      const cleAttente =
+        message.guildId + ":" + message.author.id;
+
+      // CONFIRMATION DE L'IMPORTATION
+      if (confirmation) {
+        const attente = implantationsEnAttente.get(cleAttente);
+
+        if (
+          !attente ||
+          attente.backupId !== sauvegarde.id ||
+          attente.expire < Date.now()
+        ) {
+          implantationsEnAttente.delete(cleAttente);
+
+          await message.reply(
+            "⌛ Confirmation expirée ou absente.\n" +
+            "Relance : +implant sauvegarde " + sauvegarde.nom
+          );
+          return;
+        }
+
+        try {
+          if (
+            !sauvegarde.serveur ||
+            typeof sauvegarde.serveur !== "object"
+          ) {
+            throw new Error("Configuration de sauvegarde invalide.");
+          }
+
+          await message.guild.channels.fetch().catch(() => null);
+
+          const serveurImporte = structuredClone(
+            sauvegarde.serveur
+          );
+
+          serveurImporte.traductionAuto ??= {};
+
+          const traduction = serveurImporte.traductionAuto;
+
+          const anciensIds = [
+            ...(Array.isArray(traduction.salonsIds)
+              ? traduction.salonsIds
+              : []),
+            ...(traduction.salonId ? [traduction.salonId] : []),
+            ...Object.keys(traduction.salons || {})
+          ];
+
+          const correspondances = new Map();
+          const salonsNonTrouves = [];
+
+          for (const ancienId of [...new Set(anciensIds.map(String))]) {
+            const salonDirect =
+              message.guild.channels.cache.get(ancienId);
+
+            if (
+              salonDirect &&
+              salonDirect.guildId === message.guildId
+            ) {
+              correspondances.set(ancienId, salonDirect.id);
+              continue;
+            }
+
+            const meta = sauvegarde.salonsMeta?.[ancienId];
+
+            if (!meta || !meta.name) {
+              salonsNonTrouves.push(ancienId);
+              continue;
+            }
+
+            const candidats = message.guild.channels.cache.filter(
+              salon =>
+                salon.name.toLocaleLowerCase("fr") ===
+                  String(meta.name).toLocaleLowerCase("fr") &&
+                salon.type === meta.type
+            );
+
+            if (candidats.size === 1) {
+              correspondances.set(
+                ancienId,
+                candidats.first().id
+              );
+            } else {
+              salonsNonTrouves.push(meta.name);
+            }
+          }
+
+          const nouveauxReglagesSalons = {};
+
+          for (const [ancienId, reglage] of Object.entries(
+            traduction.salons || {}
+          )) {
+            const nouveauId = correspondances.get(String(ancienId));
+
+            if (nouveauId) {
+              nouveauxReglagesSalons[nouveauId] = reglage;
+            }
+          }
+
+          const idsDemandes = Array.isArray(traduction.salonsIds)
+            ? traduction.salonsIds
+            : (traduction.salonId ? [traduction.salonId] : []);
+
+          const nouveauxIds = [
+            ...new Set(
+              idsDemandes
+                .map(String)
+                .map(id => correspondances.get(id))
+                .filter(Boolean)
+            )
+          ];
+
+          for (const id of Object.keys(nouveauxReglagesSalons)) {
+            if (!nouveauxIds.includes(id)) {
+              nouveauxIds.push(id);
+            }
+          }
+
+          const salonPrincipal = traduction.salonId
+            ? correspondances.get(String(traduction.salonId))
+            : null;
+
+          traduction.salonsIds = nouveauxIds;
+          traduction.salonId = salonPrincipal || nouveauxIds[0] || null;
+          traduction.salons = nouveauxReglagesSalons;
+
+          serveurImporte.sondages = Array.isArray(
+            serveurImporte.sondages
+          ) ? serveurImporte.sondages : [];
+
+          serveurImporte.annonces = Array.isArray(
+            serveurImporte.annonces
+          ) ? serveurImporte.annonces : [];
+
+          // On remplace uniquement la configuration du serveur cible.
+          config.serveurs ??= {};
+          config.serveurs[message.guildId] = serveurImporte;
+
+          // Les Owners importés deviennent des Owners globaux.
+          const ownersImportes = Array.isArray(sauvegarde.owners)
+            ? sauvegarde.owners
+                .map(String)
+                .filter(id => /^\d{17,20}$/.test(id))
+            : [];
+
+          config.owners = [
+            ...new Set([
+              ...(Array.isArray(config.owners)
+                ? config.owners.map(String)
+                : []),
+              ...ownersImportes
+            ])
+          ].filter(id => /^\d{17,20}$/.test(id));
+
+          sauvegarderConfig(config);
+          implantationsEnAttente.delete(cleAttente);
+
+          await message.reply(
+            "✅ **Sauvegarde implantée !**\n\n" +
+            "📦 Sauvegarde : **" + sauvegarde.nom + "**\n" +
+            "🏠 Serveur cible : **" + message.guild.name + "**\n" +
+            "👑 Owners importés ou déjà présents : **" +
+              ownersImportes.length + "**\n" +
+            "🌍 Salons associés : **" + nouveauxIds.length + "**\n" +
+            "🗳️ Sondages importés : **" +
+              serveurImporte.sondages.length + "**\n" +
+            "📢 Annonces importées : **" +
+              serveurImporte.annonces.length + "**\n" +
+            "⚠️ Salons introuvables : **" +
+              salonsNonTrouves.length + "**\n\n" +
+            "Les autres serveurs n'ont pas été modifiés."
+          );
+        } catch (erreur) {
+          console.error("Erreur implantation Myai :", erreur);
+
+          await message.reply(
+            "❌ Échec de l'implantation : " + erreur.message
+          );
+        }
+
+        return;
+      }
+
+      // APERCU AVANT CONFIRMATION
+      const serveurApercu = sauvegarde.serveur || {};
+      const traductionApercu = serveurApercu.traductionAuto || {};
+
+      const salonsApercu = Array.isArray(
+        traductionApercu.salonsIds
+      )
+        ? traductionApercu.salonsIds
+        : (traductionApercu.salonId
+            ? [traductionApercu.salonId]
+            : []);
+
+      implantationsEnAttente.set(cleAttente, {
+        backupId: sauvegarde.id,
+        expire: Date.now() + 120000
+      });
+
+      await message.reply(
+        "📦 **APERÇU DE L'IMPLANTATION**\n\n" +
+        "Sauvegarde : **" + sauvegarde.nom + "**\n" +
+        "Serveur d'origine : **" +
+          (sauvegarde.sourceGuildName || "Inconnu") + "**\n" +
+        "Serveur cible : **" + message.guild.name + "**\n\n" +
+        "👑 Owners : **" + (sauvegarde.owners || []).length + "**\n" +
+        "🌍 Salons de traduction : **" + salonsApercu.length + "**\n" +
+        "🗳️ Sondages : **" +
+          (serveurApercu.sondages || []).length + "**\n" +
+        "📢 Annonces : **" +
+          (serveurApercu.annonces || []).length + "**\n\n" +
+        "⚠️ La configuration Myai de ce serveur sera remplacée.\n" +
+        "Les réglages des autres serveurs resteront intacts.\n" +
+        "Les Owners importés auront les droits Owner globaux.\n" +
+        "Les anciens messages de sondages et d'annonces ne seront pas recréés.\n\n" +
+        "Pour confirmer dans les 2 minutes :\n" +
+        "**+implant sauvegarde confirmer " + sauvegarde.nom + "**"
+      );
+
+      return;
+    }
+
+    // ==================================================
     // COMMANDE +OWNER
+
     // ==================================================
 
     if (/^\+owner(?:\s|$)/i.test(message.content.trim())) {
