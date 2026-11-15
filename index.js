@@ -2656,6 +2656,10 @@ async function enregistrerCommandes() {
       ),
 
     new SlashCommandBuilder()
+      .setName("idee")
+      .setDescription("Envoyer une idée directement au propriétaire de Myai"),
+
+    new SlashCommandBuilder()
       .setName("mode")
       .setDescription(
         "Choisir le mode de réponse de Myai"
@@ -2888,6 +2892,75 @@ client.on("interactionCreate", async interaction => {
 client.on(
   "interactionCreate",
   async interaction => {
+
+    // ==============================================
+    // RECEPTION D'UNE IDEE
+    // ==============================================
+    if (
+      interaction.isModalSubmit() &&
+      interaction.customId === "myai_idee_modal"
+    ) {
+      await interaction.deferReply({
+        flags: MessageFlags.Ephemeral
+      });
+
+      const idee = interaction.fields.getTextInputValue(
+        "myai_idee_texte"
+      ).trim();
+
+      const ownerId = process.env.OWNER_ID;
+
+      if (!ownerId || !/^\\d{17,20}$/.test(ownerId)) {
+        await interaction.editReply(
+          "❌ Le propriétaire de Myai n'est pas correctement configuré. Réessaie plus tard."
+        );
+        console.error("❌ OWNER_ID absent ou invalide dans le .env.");
+        return;
+      }
+
+      try {
+        const proprietaire = await client.users.fetch(ownerId);
+
+        const embed = new EmbedBuilder()
+          .setColor(0x8B5CF6)
+          .setTitle("💡 Nouvelle idée proposée")
+          .setDescription(idee)
+          .addFields(
+            {
+              name: "👤 Auteur",
+              value: `${interaction.user.tag}\\nID : ${interaction.user.id}`
+            },
+            {
+              name: "🏠 Serveur",
+              value: interaction.guild
+                ? `${interaction.guild.name}\\nID : ${interaction.guild.id}`
+                : "Messages privés"
+            }
+          )
+          .setThumbnail(interaction.user.displayAvatarURL())
+          .setTimestamp()
+          .setFooter({ text: "Suggestion envoyée depuis Myai" });
+
+        await proprietaire.send({ embeds: [embed] });
+
+        await interaction.editReply(
+          "✅ Ton idée a bien été envoyée au propriétaire de Myai. Merci pour ta suggestion !"
+        );
+
+        console.log(
+          `💡 Idée reçue de ${interaction.user.tag} (${interaction.user.id}).`
+        );
+
+      } catch (error) {
+        console.error("❌ Erreur envoi idée en DM :", error);
+
+        await interaction.editReply(
+          "❌ Impossible d'envoyer ton idée pour le moment. Le propriétaire doit vérifier ses messages privés."
+        );
+      }
+
+      return;
+    }
 
     // ==============================================
     // OUVERTURE DU FORMULAIRE D'ANNONCE
@@ -3353,6 +3426,32 @@ client.on(
     if (
       !interaction.isChatInputCommand()
     ) {
+      return;
+    }
+
+    // ==================================================
+    // /IDEE
+    // ==================================================
+
+    if (interaction.commandName === "idee") {
+      const modal = new ModalBuilder()
+        .setCustomId("myai_idee_modal")
+        .setTitle("Proposer une idée");
+
+      const champ = new TextInputBuilder()
+        .setCustomId("myai_idee_texte")
+        .setLabel("Décris ton idée")
+        .setStyle(TextInputStyle.Paragraph)
+        .setPlaceholder("Explique ton idée pour améliorer Myai...")
+        .setMinLength(10)
+        .setMaxLength(1000)
+        .setRequired(true);
+
+      modal.addComponents(
+        new ActionRowBuilder().addComponents(champ)
+      );
+
+      await interaction.showModal(modal);
       return;
     }
 
