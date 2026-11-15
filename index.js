@@ -2973,6 +2973,103 @@ client.on(
     }
 
     // ==============================================
+    // GESTION DES OWNERS DE MYAI
+    // ==============================================
+
+    if (
+      interaction.isModalSubmit() &&
+      [
+        "panel_owners_modal_ajouter",
+        "panel_owners_modal_retirer"
+      ].includes(interaction.customId)
+    ) {
+      if (!estOwner(interaction.user.id)) {
+        await interaction.reply({
+          content: "🔒 Cette action est réservée aux Owners de Myai.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      const identifiant = interaction.fields
+        .getTextInputValue("panel_owner_id")
+        .trim();
+
+      if (!/^\d{17,20}$/.test(identifiant)) {
+        await interaction.reply({
+          content: "❌ Identifiant Discord invalide. Vérifie les 17 à 20 chiffres.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      const ownersActuels = Array.isArray(config.owners)
+        ? config.owners.map(String)
+        : [];
+
+      const ownerPrincipal = String(
+        process.env.OWNER_ID || ""
+      ).trim();
+
+      if (interaction.customId === "panel_owners_modal_ajouter") {
+        if (obtenirOwners().includes(identifiant)) {
+          await interaction.reply({
+            content: "ℹ️ Cet utilisateur est déjà Owner de Myai.",
+            flags: MessageFlags.Ephemeral
+          });
+          return;
+        }
+
+        config.owners = [...new Set([
+          ...ownersActuels,
+          identifiant
+        ])];
+
+        sauvegarderConfig(config);
+
+        await interaction.reply({
+          content: "✅ L'utilisateur " + identifiant +
+            " a été ajouté aux Owners de Myai. Cette modification est sauvegardée.",
+          flags: MessageFlags.Ephemeral
+        });
+
+        console.log("👑 Owner ajouté :", identifiant);
+        return;
+      }
+
+      if (identifiant === ownerPrincipal) {
+        await interaction.reply({
+          content: "🔒 Impossible de retirer le propriétaire principal défini dans le .env.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      if (!ownersActuels.includes(identifiant)) {
+        await interaction.reply({
+          content: "❌ Cet identifiant ne figure pas dans la liste des Owners secondaires.",
+          flags: MessageFlags.Ephemeral
+        });
+        return;
+      }
+
+      config.owners = ownersActuels.filter(
+        id => id !== identifiant
+      );
+
+      sauvegarderConfig(config);
+
+      await interaction.reply({
+        content: "✅ L'utilisateur " + identifiant +
+          " a été retiré des Owners de Myai.",
+        flags: MessageFlags.Ephemeral
+      });
+
+      console.log("👑 Owner retiré :", identifiant);
+      return;
+    }
+
+    // ==============================================
     // RECEPTION D'UNE IDEE
     // ==============================================
     if (
@@ -3283,6 +3380,112 @@ client.on(
     if (
       interaction.isButton()
     ) {
+
+      // ==============================================
+      // GESTION DES OWNERS DE MYAI
+      // ==============================================
+
+      if (
+        interaction.customId === "panel_gestion_owners" ||
+        interaction.customId === "panel_owners_ajouter" ||
+        interaction.customId === "panel_owners_retirer"
+      ) {
+        if (!estOwner(interaction.user.id)) {
+          await interaction.reply({
+            content: "🔒 Cette action est réservée aux Owners de Myai.",
+            flags: MessageFlags.Ephemeral
+          });
+          return;
+        }
+
+        if (interaction.customId === "panel_gestion_owners") {
+          const owners = obtenirOwners();
+
+          let description = "";
+          let tronquee = false;
+
+          for (let i = 0; i < owners.length; i++) {
+            const ligne = "**" + (i + 1) + ".** " +
+              owners[i] + "\n";
+
+            if ((description + ligne).length > 3700) {
+              tronquee = true;
+              break;
+            }
+
+            description += ligne;
+          }
+
+          if (!description) {
+            description = "Aucun Owner enregistré.";
+          }
+
+          if (tronquee) {
+            description += "\n… La liste est tronquée pour respecter les limites Discord.";
+          }
+
+          const embedOwners = new EmbedBuilder()
+            .setColor(0x8B5CF6)
+            .setTitle("👑 Gestion des Owners de Myai")
+            .setDescription(description)
+            .addFields({
+              name: "Nombre total d'Owners",
+              value: String(owners.length),
+              inline: true
+            })
+            .setFooter({
+              text: "Le propriétaire principal du .env est protégé."
+            });
+
+          await interaction.reply({
+            embeds: [embedOwners],
+            components: [
+              new ActionRowBuilder().addComponents(
+                new ButtonBuilder()
+                  .setCustomId("panel_owners_ajouter")
+                  .setLabel("➕ Ajouter un Owner")
+                  .setStyle(ButtonStyle.Success),
+                new ButtonBuilder()
+                  .setCustomId("panel_owners_retirer")
+                  .setLabel("➖ Retirer un Owner")
+                  .setStyle(ButtonStyle.Danger)
+              )
+            ],
+            flags: MessageFlags.Ephemeral
+          });
+
+          return;
+        }
+
+        const ajouter =
+          interaction.customId === "panel_owners_ajouter";
+
+        const modal = new ModalBuilder()
+          .setCustomId(
+            ajouter
+              ? "panel_owners_modal_ajouter"
+              : "panel_owners_modal_retirer"
+          )
+          .setTitle(
+            ajouter ? "Ajouter un Owner" : "Retirer un Owner"
+          );
+
+        const champ = new TextInputBuilder()
+          .setCustomId("panel_owner_id")
+          .setLabel("Identifiant Discord de l'utilisateur")
+          .setStyle(TextInputStyle.Short)
+          .setPlaceholder("Exemple : 123456789012345678")
+          .setMinLength(17)
+          .setMaxLength(20)
+          .setRequired(true);
+
+        modal.addComponents(
+          new ActionRowBuilder().addComponents(champ)
+        );
+
+        await interaction.showModal(modal);
+        return;
+      }
 
       // BOUTONS DU PANNEAU MYAI
       if (
@@ -3778,6 +3981,12 @@ client.on(
                 { label: "Familier", value: "familier", default: configServeur.traductionAuto.ton === "familier" },
                 { label: "Style Discord", value: "discord", default: configServeur.traductionAuto.ton === "discord" }
               )
+          ),
+          new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setCustomId("panel_gestion_owners")
+              .setLabel("👑 Gestion des Owners")
+              .setStyle(ButtonStyle.Secondary)
           )
         ],
         flags: MessageFlags.Ephemeral
