@@ -2910,7 +2910,7 @@ client.on(
 
       const ownerId = String(process.env.OWNER_ID || "").trim();
 
-      if (!ownerId || !/^\\d{17,20}$/.test(ownerId)) {
+      if (!ownerId || !/^\d{17,20}$/.test(ownerId)) {
         await interaction.editReply(
           "❌ Le propriétaire de Myai n'est pas correctement configuré. Réessaie plus tard."
         );
