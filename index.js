@@ -2908,7 +2908,7 @@ client.on(
         "myai_idee_texte"
       ).trim();
 
-      const ownerId = process.env.OWNER_ID;
+      const ownerId = String(process.env.OWNER_ID || "").trim();
 
       if (!ownerId || !/^\\d{17,20}$/.test(ownerId)) {
         await interaction.editReply(
