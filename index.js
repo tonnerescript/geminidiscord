@@ -4191,6 +4191,11 @@ ${texte}`,
       return;
     }
 
+    // Ignorer les messages contenant @everyone
+    if (message.content.includes("@everyone")) {
+      return;
+    }
+
 
     // ==================================================
     // MYAI V5 - SAUVEGARDES ET IMPLANTATION
