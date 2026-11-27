@@ -3802,17 +3802,33 @@ client.on(
       await interaction.deferReply();
 
       try {
+        // MOTEUR INTELLIGENT /ASK V2
+        // Utilise le contexte, la mémoire et le mode de l'utilisateur.
         const resultat =
-          await appelerGeminiRapide(
-            question,
-            {
-              estLong:
-                question.length > 1200,
-              question,
-              userId:
-                interaction.user.id
-            }
+          await genererAvecGemini(
+            interaction.user.id,
+            question
           );
+
+        if (!resultat || !resultat.texte || !resultat.texte.trim()) {
+          throw new Error("Réponse IA vide ou invalide.");
+        }
+
+        // Enregistre les échanges normaux dans la mémoire.
+        // Les traductions restent exclues de la mémoire.
+        if (!resultat.traduction) {
+          ajouterConversation(
+            interaction.user.id,
+            "user",
+            question
+          );
+
+          ajouterConversation(
+            interaction.user.id,
+            "assistant",
+            resultat.texte
+          );
+        }
 
         const texte =
           resultat.texte ||
